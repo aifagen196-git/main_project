@@ -651,6 +651,68 @@ router.patch("/users/:id/details", async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /api/admin/users/:id/password — for someone locked out of their
+// account. Either set a new password ({ password }) and tell the person, or
+// email them a link to choose one ({ sendResetEmail: true }). Setting it
+// signs the person out on every device. The password itself is never logged.
+// Admins change their own password in Settings, which asks for the current one.
+// ---------------------------------------------------------------------------
+router.post("/users/:id/password", async (req, res) => {
+  const { id } = req.params;
+  const { password, sendResetEmail, reason } = req.body || {};
+  const why = typeof reason === "string" ? reason.slice(0, 500) || null : null;
+
+  if (id === req.user.id) {
+    return res.status(400).json({ success: false, message: "Change your own password in Settings." });
+  }
+
+  const { data: profile } = await supabase.from("profiles").select("email").eq("id", id).maybeSingle();
+  if (!profile) return res.status(404).json({ success: false, message: "User not found." });
+
+  if (sendResetEmail === true) {
+    if (!profile.email) return res.status(400).json({ success: false, message: "This account has no email address." });
+    const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await client.auth.resetPasswordForEmail(profile.email, {
+      redirectTo: `${siteUrl()}/?recovery=1`,
+    });
+    if (error) {
+      console.error("Admin reset email failed", error.message);
+      return res.status(error.status === 429 ? 429 : 502).json({
+        success: false,
+        message: error.status === 429 ? "Too many emails sent. Wait a few minutes and try again." : "The email could not be sent.",
+      });
+    }
+    await logAudit(req, {
+      action: "user.password_reset_email",
+      targetType: "user",
+      targetId: id,
+      detail: { targetEmail: profile.email, reason: why },
+    });
+    return res.json({ success: true, emailSent: true });
+  }
+
+  if (typeof password !== "string" || password.length < 8) {
+    return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
+  }
+  if (password.length > 72) {
+    return res.status(400).json({ success: false, message: "Password must be at most 72 characters." });
+  }
+
+  const { error } = await supabase.auth.admin.updateUserById(id, { password });
+  if (error) return res.status(400).json({ success: false, message: error.message });
+
+  await logAudit(req, {
+    action: "user.password_set",
+    targetType: "user",
+    targetId: id,
+    detail: { targetEmail: profile.email, reason: why },
+  });
+  return res.json({ success: true });
+});
+
+// ---------------------------------------------------------------------------
 // Manual payments — cash, bank transfer, UPI etc. taken outside Razorpay.
 // One row per agreed charge: total due, amount paid so far; the balance and
 // status (unpaid / partial / paid) are computed by the database (0024).
