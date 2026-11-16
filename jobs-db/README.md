@@ -194,6 +194,48 @@ docker logs aifagen-jobs-db-cron
 
 Send back the output of these checks (not the key).
 
+## Switching over
+
+Do these in order. Until step 5 the site keeps reading jobs from Supabase.
+
+1. **Supabase migration 0033.** Run `supabase/migrations/0033_saved_jobs_keep_copy.sql`
+   in the Supabase SQL editor. It gives each saved job its own copy of the
+   job details and removes the two links to the jobs table.
+2. **Deploy the backend** (commit 2b6f9b9 or later) with `JOBS_DB_URL` and
+   `JOBS_DB_SERVICE_KEY` still empty. Nothing visible changes; check that the
+   Saved Jobs page still loads.
+3. **Pause the collectors:** collectors repo on GitHub → Actions →
+   "job-engine collectors" → ⋯ → Disable workflow. Wait for a running one to
+   finish.
+4. **Copy the data:**
+   ```bash
+   docker run --rm --env-file .env -v "$PWD/jobs-db:/w:ro" node:22-alpine node /w/copy-from-supabase.mjs
+   ```
+   It takes a few minutes and ends with row counts for both databases; they
+   must match. It can be run again safely.
+5. **Point the backend at the new database.** In `.env`:
+   ```
+   JOBS_DB_URL=https://jobsdb.aifagenlabs.com
+   JOBS_DB_SERVICE_KEY=<the key from step 7 above>
+   ```
+   then `docker compose up -d backend` (this recreates it with the new
+   settings).
+6. **Point the collectors at it.** Collectors repo → Settings → Secrets and
+   variables → Actions: set `SUPABASE_URL` to `https://jobsdb.aifagenlabs.com`
+   and `SUPABASE_SERVICE_ROLE_KEY` to the same service key. Enable the
+   workflow again and start one run by hand (Run workflow).
+7. **Check:** job matches, job search, saving a job, the Saved Jobs page,
+   the tracker, and the admin Collectors and Jobs tabs. After the collector
+   run, the admin Collectors tab should show the new run.
+
+**Going back:** empty `JOBS_DB_URL` and `JOBS_DB_SERVICE_KEY`, run
+`docker compose up -d backend`, and put the Supabase values back in the
+collectors' GitHub secrets. The site reads Supabase again; its jobs are just
+older until the collectors' next run.
+
+**After a week without problems**, the jobs tables can be removed from
+Supabase to free its space (separate SQL, given at that point).
+
 ## Day to day
 
 - **Backup by hand:** `docker exec aifagen-jobs-db-cron sh /jobs-db/cron/nightly.sh backup`
