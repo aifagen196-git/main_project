@@ -9,7 +9,7 @@
 
 import { supabase } from "../../config/supabase.js";
 import { jobsDb } from "../../config/jobsDb.js";
-import { scoreMatch, gateJob, computeDescSkillScores, inferRoleFamilyFromResume, inferCandidateSeniority, TITLE_ONLY_FAMILIES } from "../matching/scoreMatch.js";
+import { scoreMatch, gateJob, computeDescSkillScores, inferRoleFamilyFromResume, inferCandidateSeniority, TITLE_ONLY_FAMILIES, jobIsRemote } from "../matching/scoreMatch.js";
 import { completeJson } from "../ai/anthropic.service.js";
 import { JUDGE_SYSTEM, buildJudgePrompt } from "../../prompts/prompts.js";
 import {
@@ -456,8 +456,9 @@ function cheapSkillOverlap(candidateSkillSet, job) {
 }
 
 // Fast, no-LLM pass: gate + weighted score + sort. Returns the internal scored
-// list (with _job attached) so the background judge can enrich it.
-async function computeScored(userId) {
+// list (with _job attached) so the background judge can enrich it. Exported
+// for diagnostics (scripts that inspect a user's feed without the AI judge).
+export async function computeScored(userId) {
   const candidate = await getCandidateProfile(userId);
 
   const jobs = await fetchAllLiveJobs();
@@ -488,14 +489,51 @@ async function computeScored(userId) {
   computeDescSkillScores(candidate, survivors.map((s) => s.job));
   await attachSemanticScores(candidate, survivors);
 
-  const scored = survivors
-    .map(({ row, job }) => {
-      const m = scoreMatch(candidate, job);
-      return { ...row, _job: job, ...m };
-    })
-    .sort((a, b) => b.score - a.score);
+  const scored = dedupeJobs(
+    survivors
+      .map(({ row, job }) => {
+        const m = scoreMatch(candidate, job);
+        return { ...row, _job: job, ...m };
+      })
+      .sort(byScoreThenSource),
+  );
 
   return { candidate, scored };
+}
+
+// The same opening often arrives from several sources: the employer's own
+// board plus aggregators that copy it (remotelanders mirrors Greenhouse;
+// findwork and weworkremotely list the same postings). Show it once, from the
+// employer's own careers site where there is one.
+const AGGREGATOR_SOURCES = new Set([
+  "remotelanders", "findwork", "weworkremotely", "jooble", "postjobfree", "jobvertise",
+  "dailyremote", "remoteok", "remotive", "workingnomads", "jobicy", "himalayas",
+  "arbeitnow", "hackernews", "builtin", "simplyhired", "dice", "linkedin", "indeed",
+  "careerjet", "adzuna", "jsearch", "authenticjobs", "web3career",
+]);
+function byScoreThenSource(a, b) {
+  return (
+    b.score - a.score ||
+    Number(AGGREGATOR_SOURCES.has(a.source)) - Number(AGGREGATOR_SOURCES.has(b.source))
+  );
+}
+const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const roleKey = (j) => `${norm(j.company)}|${norm(j.title)}`;
+// Keeps the first of each duplicate, so sort best-first before calling.
+// An aggregator's copy is dropped whenever the employer's own board lists
+// the same company + title (aggregators rewrite the location, e.g. "Remote"
+// for a city, so the location can't be part of that check). Postings from
+// the employer's own board for different cities are separate openings.
+export function dedupeJobs(list) {
+  const direct = new Set(list.filter((j) => !AGGREGATOR_SOURCES.has(j.source)).map(roleKey));
+  const seen = new Set();
+  return list.filter((j) => {
+    if (AGGREGATOR_SOURCES.has(j.source) && direct.has(roleKey(j))) return false;
+    const k = `${roleKey(j)}|${norm(String(j.location || "").split(",")[0])}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 function toUiJobs(scored) {
@@ -513,6 +551,9 @@ function toUiJobs(scored) {
       ...rest
     }) => ({
       ...rest,
+      // The card's Remote badge reads this; send the location-based answer,
+      // not the description scan stored on the row.
+      is_remote_us: jobIsRemote(_job),
       // ALWAYS use the computed heuristic score here. The jobs table has a
       // stored match_score column (0 from the collector) which would otherwise
       // shadow the real score via `rest.match_score ?? score`.
@@ -670,9 +711,8 @@ export async function searchJobs(userId, q, limit = 100) {
   // fill the rest of the page rather than leaving slots empty. Someone
   // searching entirely outside their own role family (all results
   // out-of-criteria) should get a full page, not exactly 25.
-  const byScore = (a, b) => b.score - a.score;
-  const inCriteria = ranked.filter((j) => !j.gateReason).sort(byScore);
-  const outside = ranked.filter((j) => j.gateReason).sort(byScore);
+  const inCriteria = dedupeJobs(ranked.filter((j) => !j.gateReason).sort(byScoreThenSource));
+  const outside = dedupeJobs(ranked.filter((j) => j.gateReason).sort(byScoreThenSource));
 
   const minOutside = Math.round(limit * 0.25);
   const inCount = Math.min(inCriteria.length, Math.max(limit - minOutside, limit - outside.length));
@@ -690,6 +730,7 @@ export async function searchJobs(userId, q, limit = 100) {
       ...rest
     }) => ({
       ...rest,
+      is_remote_us: jobIsRemote(_job),
       match_score: score,
       match_breakdown: breakdown,
       cap_reason: capReason || null,
@@ -726,6 +767,7 @@ export async function scoreJobsForUser(userId, jobRows) {
     const { match_score: _stale, description: _d, embedding: _emb, profile: _p, ...rest } = row;
     return {
       ...rest,
+      is_remote_us: jobIsRemote(job),
       match_score: m.score,
       match_breakdown: m.breakdown,
       cap_reason: m.capReason || null,
