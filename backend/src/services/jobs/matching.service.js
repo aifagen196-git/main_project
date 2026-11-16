@@ -9,7 +9,7 @@
 
 import { supabase } from "../../config/supabase.js";
 import { jobsDb } from "../../config/jobsDb.js";
-import { scoreMatch, gateJob, computeDescSkillScores, inferRoleFamilyFromResume, inferCandidateSeniority } from "../matching/scoreMatch.js";
+import { scoreMatch, gateJob, computeDescSkillScores, inferRoleFamilyFromResume, inferCandidateSeniority, TITLE_ONLY_FAMILIES } from "../matching/scoreMatch.js";
 import { completeJson } from "../ai/anthropic.service.js";
 import { JUDGE_SYSTEM, buildJudgePrompt } from "../../prompts/prompts.js";
 import {
@@ -99,6 +99,17 @@ async function getCandidateProfile(userId) {
     const head = (data?.extracted_text || "").slice(0, 1500);
     const inferred = inferRoleFamilyFromResume(head);
     if (inferred) profile.role_family = inferred;
+  }
+
+  // Some job families have no counterpart in the resume classifier's list
+  // (IT support, data center, SAP, Salesforce, DBA, project management …), so
+  // an IT support resume comes back as e.g. "network-engineering" and a
+  // project manager as "product-management". When the resume's own headline
+  // names one of those families first, use it.
+  const headline = (data?.extracted_text || "").slice(0, 600);
+  const fromHeadline = inferRoleFamilyFromResume(headline);
+  if (TITLE_ONLY_FAMILIES.has(fromHeadline) && !TITLE_ONLY_FAMILIES.has(profile.role_family)) {
+    profile.role_family = fromHeadline;
   }
 
   // Same backstop for years: a 0 from the extractor false-gates the candidate
