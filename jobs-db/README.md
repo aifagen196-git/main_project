@@ -198,12 +198,13 @@ Send back the output of these checks (not the key).
 
 Do these in order. Until step 5 the site keeps reading jobs from Supabase.
 
-1. **Supabase migration 0033.** Run `supabase/migrations/0033_saved_jobs_keep_copy.sql`
-   in the Supabase SQL editor. It gives each saved job its own copy of the
-   job details and removes the two links to the jobs table.
+1. **Supabase migration 0033** (done 2026-11-16): each saved job has its own
+   copy of the job details.
 2. **Deploy the backend** (commit 2b6f9b9 or later) with `JOBS_DB_URL` and
    `JOBS_DB_SERVICE_KEY` still empty. Nothing visible changes; check that the
-   Saved Jobs page still loads.
+   Saved Jobs page still loads. Then run migration **0034** in Supabase, which
+   removes the two links to the jobs table (only after this deploy: the old
+   backend needs them).
 3. **Pause the collectors:** collectors repo on GitHub → Actions →
    "job-engine collectors" → ⋯ → Disable workflow. Wait for a running one to
    finish.

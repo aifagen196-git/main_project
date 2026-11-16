@@ -5,11 +5,9 @@
 --   still shows after the job itself is deleted. Existing rows are filled in
 --   from the jobs table here; the backend fills it on every new save.
 --   The column list matches backend/src/services/jobs/jobSnapshot.js.
--- * Both foreign keys to jobs are dropped: a foreign key cannot point to
---   another database. applications already store company, role and apply
---   link on their own row.
 --
--- Run this BEFORE deploying the backend that reads job_snapshot.
+-- Run this BEFORE deploying the backend that reads job_snapshot (applied
+-- 2026-11-16).
 
 alter table public.saved_jobs
   add column if not exists job_snapshot jsonb;
@@ -42,5 +40,6 @@ from public.jobs j
 where j.id = s.job_id
   and s.job_snapshot is null;
 
-alter table public.saved_jobs   drop constraint if exists saved_jobs_job_id_fkey;
-alter table public.applications drop constraint if exists applications_job_id_fkey;
+-- The foreign keys are dropped separately, in 0034: the backend deployed
+-- before 2b6f9b9 joins saved_jobs to jobs through saved_jobs_job_id_fkey,
+-- and its Saved Jobs page fails without it.
