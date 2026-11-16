@@ -290,11 +290,34 @@ async function fetchAllLiveJobs() {
   // Someone is already loading the pool — await their load instead of
   // starting a second full scan.
   if (poolLoadInFlight) return poolLoadInFlight;
-  poolLoadInFlight = loadLiveJobsUncached().finally(() => {
-    poolLoadInFlight = null;
-  });
+  const stale = poolCache.jobs;
+  poolLoadInFlight = loadLiveJobsUncached()
+    .catch((e) => {
+      // A reload that fails (e.g. a query timing out while the collectors
+      // are writing heavily) keeps serving the last good pool rather than
+      // failing every match request. Retried on the next request.
+      if (!stale) throw e;
+      console.error("Job pool reload failed, serving the previous pool:", e.message || e);
+      return stale;
+    })
+    .finally(() => {
+      poolLoadInFlight = null;
+    });
   return poolLoadInFlight;
 }
+
+// The pool is read in slices of the id space (ids are random UUIDs, so each
+// slice holds about the same number of jobs), each paged by id. Every page is
+// a short walk along the primary key from where the last one stopped, so it
+// costs the same however deep it is. The old offset paging (.range) made
+// Postgres step over every earlier row, so the deep pages hit
+// statement_timeout under collector write load (2026-11-16: 14 failed pages
+// in 15 minutes, and one failure failed the whole feed); without an ORDER BY
+// it could also skip or repeat rows between pages.
+const POOL_SLICES = "02468ace".split("").map((h, i, all) => ({
+  from: `${h}0000000-0000-0000-0000-000000000000`,
+  to: i + 1 < all.length ? `${all[i + 1]}0000000-0000-0000-0000-000000000000` : null,
+}));
 
 async function loadLiveJobsUncached() {
   const now = new Date().toISOString();
@@ -312,59 +335,37 @@ async function loadLiveJobsUncached() {
   // nothing, because ~97% of rows are stored as "other" (collector-side LLM
   // extraction is off, so the heuristic can't classify them and the real family
   // is inferred from the title at runtime).
-  // Shrunk from 1000: at the current pool size (~69k rows) a 1000-row page
-  // pulling this whole column set was slow enough to occasionally trip
-  // statement_timeout on its own. A smaller page finishes faster per query —
-  // more round trips, but each one is far less likely to be the one that
-  // blows the limit.
-  const PAGE = 400;
+  // No COUNT(*) up front: an exact count over this OR filter failed outright
+  // once the table was large, and paging finds the end on its own.
+  const PAGE = 500;
   const LIVE_FILTER = `expires_at.is.null,expires_at.gt.${now},last_seen.gt.${freshCutoff}`;
-  // A fresh query builder per page (builders are single-use).
-  const pageQuery = () =>
-    jobsDb
-      .from("jobs")
-      .select(jobCols())
-      .eq("is_active", true)
-      .or(LIVE_FILTER);
+  const MAX_PAGES_PER_SLICE = 2000; // ~1M rows per slice; never realistically hit
 
-  // Page through with .range() in concurrent waves until a page comes back
-  // short, rather than an upfront COUNT(*) to size the loop.
-  //
-  // The COUNT(*) this replaced started reliably failing once the table
-  // passed ~69k rows: an exact count over this three-column OR filter
-  // consistently returned HTTP 500 with an empty body (reproduced 3/3 live,
-  // ~10s each before failing) — not the intermittent statement_timeout seen
-  // elsewhere, a deterministic failure. Since `if (countErr) throw countErr`
-  // ran before any page was ever fetched, this alone took getMatchedJobs()
-  // from "slow" to "returns zero matches for every user." The count bought
-  // nothing this loop doesn't discover on its own by paging — dropping it
-  // removes the single most expensive query in the whole cold-load path.
-  //
-  // Fetch is CONCURRENT within each wave (sequential paging cost ~0.6s per
-  // 1000 rows; at ~29k live jobs that was ~17s of pure waiting on every cold
-  // load). A short page inside a wave safely ends the loop after that wave:
-  // page ranges are disjoint, so any later page is guaranteed empty too.
-  const CONCURRENCY = 6;
-  const results = [];
-  let pageIndex = 0;
-  let done = false;
-  const MAX_WAVES = 500; // sane upper bound — ~3M rows — never realistically hit
-  for (let wave = 0; !done && wave < MAX_WAVES; wave++) {
-    const responses = await Promise.all(
-      Array.from({ length: CONCURRENCY }, (_, i) => {
-        const p = pageIndex + i;
-        return withStatementTimeoutRetry(() =>
-          pageQuery().range(p * PAGE, p * PAGE + PAGE - 1),
-        );
-      }),
-    );
-    for (const { data, error } of responses) {
+  const loadSlice = async ({ from, to }) => {
+    const rows = [];
+    let after = null;
+    for (let page = 0; page < MAX_PAGES_PER_SLICE; page++) {
+      const { data, error } = await withStatementTimeoutRetry(() => {
+        // A fresh query builder per page (builders are single-use).
+        let q = jobsDb
+          .from("jobs")
+          .select(jobCols())
+          .eq("is_active", true)
+          .or(LIVE_FILTER);
+        q = after ? q.gt("id", after) : q.gte("id", from);
+        if (to) q = q.lt("id", to);
+        return q.order("id", { ascending: true }).limit(PAGE);
+      });
       if (error) throw error;
-      results.push(data || []);
-      if ((data || []).length < PAGE) done = true;
+      const batch = data || [];
+      rows.push(...batch);
+      if (batch.length < PAGE) break;
+      after = batch[batch.length - 1].id;
     }
-    pageIndex += CONCURRENCY;
-  }
+    return rows;
+  };
+
+  const results = await Promise.all(POOL_SLICES.map(loadSlice));
 
   // last_seen keeps "evergreen" requisitions alive for years (one kforce
   // posting showed "196 weeks ago"). Drop postings whose own date is too old
