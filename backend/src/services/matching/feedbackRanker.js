@@ -51,17 +51,23 @@ export async function buildPreferenceModel(userId) {
 
   try {
     const [savedRes, appliedRes] = await Promise.all([
+      // The saved row's own copy of the job: the jobs table is in another
+      // database, so it can't be joined here.
       supabase
         .from("saved_jobs")
-        .select("job:jobs(company, title, role_family, location, is_remote_us, source)")
+        .select("job_snapshot")
         .eq("user_id", userId)
         .limit(200),
+      // applications has `role`, not `title`, and no location (asking for
+      // them failed the query, so applications never counted).
       supabase
         .from("applications")
-        .select("company, title, location")
+        .select("company, role")
         .eq("user_id", userId)
         .limit(200),
     ]);
+    if (savedRes.error) console.error("Feedback model: saved jobs", savedRes.error.message);
+    if (appliedRes.error) console.error("Feedback model: applications", appliedRes.error.message);
 
     const add = (job, w) => {
       const f = featureOf(job);
@@ -72,10 +78,10 @@ export async function buildPreferenceModel(userId) {
     };
 
     for (const row of savedRes.data || []) {
-      if (row.job) add(row.job, SIGNAL_WEIGHTS.saved);
+      if (row.job_snapshot) add(row.job_snapshot, SIGNAL_WEIGHTS.saved);
     }
     for (const row of appliedRes.data || []) {
-      add(row, SIGNAL_WEIGHTS.applied);
+      add({ company: row.company, title: row.role }, SIGNAL_WEIGHTS.applied);
     }
   } catch (e) {
     console.error("Feedback model build failed:", e.message);

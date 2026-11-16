@@ -1,5 +1,6 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
+import { jobsDb, dbFor } from "../config/jobsDb.js";
 import { listPayments, monthlyEquivalent } from "../services/payments/razorpay.service.js";
 import { invalidatePlanCache } from "../middleware/requireActivePlan.js";
 import { validArea } from "../utils/profileFields.js";
@@ -55,7 +56,7 @@ async function logAudit(req, { action, targetType, targetId, detail }) {
 // and "*" (rather than a named column) keeps this usable on saved_jobs, which
 // has a composite primary key and no id column.
 async function countRows(table, apply = (q) => q) {
-  const { count, error } = await apply(supabase.from(table).select("*", { count: "exact", head: true }));
+  const { count, error } = await apply(dbFor(table).from(table).select("*", { count: "exact", head: true }));
   if (error) throw new Error(`${table}: ${error.message}`);
   // A HEAD request against a table that doesn't exist answers 204 with no
   // error and a null count, so an absent table would otherwise read as a
@@ -140,7 +141,7 @@ router.get("/overview", async (req, res) => {
     const signupTrend = [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, count]) => ({ date, count }));
 
     // Collector health — latest run per source, and which of those failed.
-    const { data: runs } = await supabase
+    const { data: runs } = await jobsDb
       .from("collector_runs")
       .select("source, started_at, success, saved")
       .order("started_at", { ascending: false })
@@ -1079,7 +1080,7 @@ router.get("/collector-runs", async (req, res) => {
 
   // "*" rather than a column list: new_jobs arrives with migration 0023 and
   // the page shouldn't break before it's applied.
-  const { data: runs, error } = await supabase
+  const { data: runs, error } = await jobsDb
     .from("collector_runs")
     .select("*")
     .order("started_at", { ascending: false })
@@ -1135,7 +1136,7 @@ router.get("/jobs", async (req, res) => {
   const status = (req.query.status || "").trim(); // active | inactive | ''
   const from = (page - 1) * pageSize;
 
-  let query = supabase
+  let query = jobsDb
     .from("jobs")
     .select("id, title, company, location, source, apply_url, salary, employment_type, is_active, posted_date, last_seen, created_at", { count: "exact" })
     .order("created_at", { ascending: false })
@@ -1168,8 +1169,8 @@ router.get("/jobs/sources", async (req, res) => {
   // per collector run and is small, so it's the reliable list of source names;
   // the newest slice of `jobs` then catches anything that never logged a run.
   const [runs, recent] = await Promise.all([
-    supabase.from("collector_runs").select("source").limit(1000),
-    supabase.from("jobs").select("source").order("created_at", { ascending: false }).limit(1000),
+    jobsDb.from("collector_runs").select("source").limit(1000),
+    jobsDb.from("jobs").select("source").order("created_at", { ascending: false }).limit(1000),
   ]);
   if (runs.error && recent.error) {
     return res.status(500).json({ success: false, message: runs.error.message });
@@ -1199,7 +1200,7 @@ router.patch("/jobs/:id", async (req, res) => {
     return res.status(400).json({ success: false, message: "is_active (boolean) is required." });
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await jobsDb
     .from("jobs")
     .update({ is_active })
     .eq("id", id)
@@ -1234,7 +1235,7 @@ router.post("/jobs/bulk", async (req, res) => {
     return res.status(400).json({ success: false, message: "is_active (boolean) is required." });
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await jobsDb
     .from("jobs")
     .update({ is_active })
     .in("id", ids)

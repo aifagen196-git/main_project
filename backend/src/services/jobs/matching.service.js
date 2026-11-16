@@ -8,6 +8,7 @@
 //   5. Blend and return the exact shape the UI renders.
 
 import { supabase } from "../../config/supabase.js";
+import { jobsDb } from "../../config/jobsDb.js";
 import { scoreMatch, gateJob, computeDescSkillScores, inferRoleFamilyFromResume, inferCandidateSeniority } from "../matching/scoreMatch.js";
 import { completeJson } from "../ai/anthropic.service.js";
 import { JUDGE_SYSTEM, buildJudgePrompt } from "../../prompts/prompts.js";
@@ -161,7 +162,7 @@ async function attachSemanticScores(candidate, survivors) {
       missing.forEach((s, i) => {
         if (!vecs[i]) return;
         s.row.embedding = vecs[i];
-        supabase
+        jobsDb
           .from("jobs")
           .update({ embedding: vecs[i] })
           .eq("id", s.row.id)
@@ -320,7 +321,7 @@ async function loadLiveJobsUncached() {
   const LIVE_FILTER = `expires_at.is.null,expires_at.gt.${now},last_seen.gt.${freshCutoff}`;
   // A fresh query builder per page (builders are single-use).
   const pageQuery = () =>
-    supabase
+    jobsDb
       .from("jobs")
       .select(jobCols())
       .eq("is_active", true)
@@ -405,7 +406,7 @@ async function attachDescriptions(survivors) {
   const PAGE = 300;
   const byId = new Map();
   for (let i = 0; i < ids.length; i += PAGE) {
-    const { data, error } = await supabase
+    const { data, error } = await jobsDb
       .from("jobs")
       .select("id, description")
       .in("id", ids.slice(i, i + PAGE));
@@ -626,7 +627,7 @@ export async function searchJobs(userId, q, limit = 100) {
 
   const candidate = await getCandidateProfile(userId);
 
-  const { data: jobs, error } = await supabase
+  const { data: jobs, error } = await jobsDb
     .from("jobs")
     .select("*")
     .eq("is_active", true)
