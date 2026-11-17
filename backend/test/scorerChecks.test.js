@@ -82,6 +82,12 @@ test("the same opening from several sources is shown once", () => {
     { company: "Acme", title: "Software Engineer (PDLC)", location: "San Francisco, CA", source: "greenhouse", score: 85 },
   ]);
   assert.deepEqual(mirrored.map((j) => j.source), ["greenhouse"]);
+  // Unknown employers are never merged.
+  const hidden = dedupeJobs([
+    { company: "", title: "Software Engineer", location: "Remote", source: "dailyremote", score: 80 },
+    { company: "", title: "Software Engineer", location: "Remote", source: "dailyremote", score: 79 },
+  ]);
+  assert.equal(hidden.length, 2);
 });
 
 test("cleared roles count as clearance jobs", () => {

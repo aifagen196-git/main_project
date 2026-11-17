@@ -525,9 +525,12 @@ const roleKey = (j) => `${norm(j.company)}|${norm(j.title)}`;
 // for a city, so the location can't be part of that check). Postings from
 // the employer's own board for different cities are separate openings.
 export function dedupeJobs(list) {
-  const direct = new Set(list.filter((j) => !AGGREGATOR_SOURCES.has(j.source)).map(roleKey));
+  const direct = new Set(list.filter((j) => !AGGREGATOR_SOURCES.has(j.source) && norm(j.company)).map(roleKey));
   const seen = new Set();
   return list.filter((j) => {
+    // No company (DailyRemote hides it): two "Software Engineer" postings
+    // from unknown employers are not known to be the same job.
+    if (!norm(j.company)) return true;
     if (AGGREGATOR_SOURCES.has(j.source) && direct.has(roleKey(j))) return false;
     const k = `${roleKey(j)}|${norm(String(j.location || "").split(",")[0])}`;
     if (seen.has(k)) return false;
