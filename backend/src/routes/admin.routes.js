@@ -7,9 +7,24 @@ import { validArea } from "../utils/profileFields.js";
 import { toAdminE164 } from "../utils/phone.js";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { ADMIN_SECTIONS, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
 
 // All routes here are mounted behind requireAuth + requireAdmin in app.js.
 const router = express.Router();
+
+// Every route below is checked against the admin's role and sections
+// (middleware/adminPermissions.js). Unlisted paths are super-admin only.
+router.use(requireAdminSection);
+
+// GET /api/admin/me — the signed-in admin's role and sections, so the
+// portal shows only what they can open.
+router.get("/me", (req, res) => {
+  res.json({
+    success: true,
+    admin: { user_id: req.user.id, email: req.user.email, ...req.admin },
+    sections: ADMIN_SECTIONS,
+  });
+});
 
 // Matches frontend/src/utils/plan.js — two paid tiers, no free tier.
 const PLAN_VALUES = ["none", "basic", "premium"];
@@ -1448,14 +1463,30 @@ router.get("/subscriptions/expiring", async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// GET/POST/DELETE /api/admin/admins — manage the allowlist without the SQL
-// editor. Adding an admin is itself audited.
+// Admin accounts and roles (super admins only: see adminPermissions.js).
+// A super admin reaches every section and manages admins; a sub-admin
+// ("admin") reaches only the sections in `permissions`.
 // ---------------------------------------------------------------------------
+const ADMIN_ROLES = ["super_admin", "admin"];
+
+async function adminRows() {
+  let { data, error } = await supabase.from("admins").select("user_id, created_at, role, permissions");
+  if (error && /role|permissions|column/i.test(error.message || "")) {
+    ({ data, error } = await supabase.from("admins").select("user_id, created_at"));
+  }
+  return { data: data || [], error };
+}
+
+async function superAdminCount() {
+  const { data } = await adminRows();
+  return data.filter((a) => (a.role || "super_admin") === "super_admin").length;
+}
+
 router.get("/admins", async (req, res) => {
-  const { data, error } = await supabase.from("admins").select("user_id, created_at");
+  const { data, error } = await adminRows();
   if (error) return res.status(500).json({ success: false, message: error.message });
 
-  const ids = (data || []).map((a) => a.user_id);
+  const ids = data.map((a) => a.user_id);
   let profiles = [];
   if (ids.length) {
     const { data: p } = await supabase.from("profiles").select("id, email, full_name").in("id", ids);
@@ -1465,9 +1496,12 @@ router.get("/admins", async (req, res) => {
 
   return res.json({
     success: true,
-    admins: (data || []).map((a) => ({
+    sections: ADMIN_SECTIONS,
+    admins: data.map((a) => ({
       user_id: a.user_id,
       created_at: a.created_at,
+      role: a.role || "super_admin",
+      permissions: a.permissions || [],
       email: byId[a.user_id]?.email || "(unknown)",
       full_name: byId[a.user_id]?.full_name || null,
       isSelf: a.user_id === req.user.id,
@@ -1478,9 +1512,10 @@ router.get("/admins", async (req, res) => {
 router.post("/admins", async (req, res) => {
   const email = (req.body?.email || "").trim().toLowerCase();
   if (!email) return res.status(400).json({ success: false, message: "email is required." });
+  const role = req.body?.role || "admin";
+  if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ success: false, message: "Unknown role." });
+  const permissions = role === "super_admin" ? [] : cleanPermissions(req.body?.permissions);
 
-  // Exact match: emails are stored lower-cased, and ilike would treat "_"
-  // (common in emails) as a wildcard and could pick a different account.
   const { data: profile } = await supabase
     .from("profiles")
     .select("id, email")
@@ -1494,7 +1529,7 @@ router.post("/admins", async (req, res) => {
     });
   }
 
-  const { error } = await supabase.from("admins").insert({ user_id: profile.id });
+  const { error } = await supabase.from("admins").insert({ user_id: profile.id, role, permissions });
   if (error) {
     if (/duplicate key/i.test(error.message)) {
       return res.status(409).json({ success: false, message: "That user is already an admin." });
@@ -1506,23 +1541,57 @@ router.post("/admins", async (req, res) => {
     action: "admin.grant",
     targetType: "admin",
     targetId: profile.id,
-    detail: { email: profile.email },
+    detail: { email: profile.email, role, permissions },
   });
 
-  return res.json({ success: true, admin: { user_id: profile.id, email: profile.email } });
+  return res.json({ success: true, admin: { user_id: profile.id, email: profile.email, role, permissions } });
+});
+
+// PATCH /api/admin/admins/:id — change an admin's role or sections.
+router.patch("/admins/:id", async (req, res) => {
+  const { id } = req.params;
+  const role = req.body?.role;
+  if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ success: false, message: "Unknown role." });
+  const permissions = role === "super_admin" ? [] : cleanPermissions(req.body?.permissions);
+
+  const { data: before } = await supabase.from("admins").select("role, permissions").eq("user_id", id).maybeSingle();
+  if (!before) return res.status(404).json({ success: false, message: "Not an admin." });
+
+  // Never leave the portal without a super admin, and don't let someone
+  // demote themselves by accident (another super admin can).
+  if ((before.role || "super_admin") === "super_admin" && role !== "super_admin") {
+    if (id === req.user.id) {
+      return res.status(400).json({ success: false, message: "You can't remove your own super admin role. Ask another super admin." });
+    }
+    if ((await superAdminCount()) <= 1) {
+      return res.status(400).json({ success: false, message: "Can't demote the last super admin." });
+    }
+  }
+
+  const { error } = await supabase.from("admins").update({ role, permissions }).eq("user_id", id);
+  if (error) return res.status(500).json({ success: false, message: error.message });
+
+  await logAudit(req, {
+    action: "admin.update",
+    targetType: "admin",
+    targetId: id,
+    detail: { before, after: { role, permissions } },
+  });
+
+  return res.json({ success: true, admin: { user_id: id, role, permissions } });
 });
 
 router.delete("/admins/:id", async (req, res) => {
   const { id } = req.params;
 
-  // Refuse to remove yourself, and refuse to empty the allowlist — either one
-  // locks everybody out of the portal with no way back in but the SQL editor.
+  // Refuse to remove yourself, and refuse to leave no super admin — either
+  // one locks everybody out with no way back in but the SQL editor.
   if (id === req.user.id) {
     return res.status(400).json({ success: false, message: "You can't remove your own admin access." });
   }
-  const remaining = await countRows("admins");
-  if (remaining <= 1) {
-    return res.status(400).json({ success: false, message: "Can't remove the last admin." });
+  const { data: target } = await supabase.from("admins").select("role").eq("user_id", id).maybeSingle();
+  if ((target?.role || "super_admin") === "super_admin" && (await superAdminCount()) <= 1) {
+    return res.status(400).json({ success: false, message: "Can't remove the last super admin." });
   }
 
   const { error } = await supabase.from("admins").delete().eq("user_id", id);

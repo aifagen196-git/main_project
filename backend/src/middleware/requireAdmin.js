@@ -10,11 +10,20 @@ export async function requireAdmin(req, res, next) {
     return res.status(401).json({ success: false, message: "Authentication required." });
   }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("admins")
-    .select("user_id")
+    .select("user_id, role, permissions")
     .eq("user_id", req.user.id)
     .maybeSingle();
+  // Before migration 0036 the role columns don't exist; fall back to the old
+  // lookup so deploying this ahead of the migration can't lock admins out.
+  if (error && /role|permissions|column/i.test(error.message || "")) {
+    ({ data, error } = await supabase
+      .from("admins")
+      .select("user_id")
+      .eq("user_id", req.user.id)
+      .maybeSingle());
+  }
 
   if (error) {
     console.error("requireAdmin lookup failed", error);
@@ -34,6 +43,14 @@ export async function requireAdmin(req, res, next) {
       message: "Admin pages need two-step sign-in. Enter the code from your authenticator app.",
     });
   }
+
+  // Role and sections for adminPermissions.js. A row from before migration
+  // 0036 has no role column value: treat it as a super admin, which is what
+  // the migration makes every existing admin.
+  req.admin = {
+    role: data.role || "super_admin",
+    permissions: Array.isArray(data.permissions) ? data.permissions : [],
+  };
 
   return next();
 }
