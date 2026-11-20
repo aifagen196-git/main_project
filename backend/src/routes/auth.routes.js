@@ -7,10 +7,11 @@ import { validArea } from "../utils/profileFields.js";
 import { toUsE164 } from "../utils/phone.js";
 import { assuranceLevel } from "../utils/sessionClaims.js";
 import { SUPPORT_EMAIL } from "../config/site.js";
-import { existingAccount } from "../utils/existingAccount.js";
 import { tokenClaims } from "../utils/sessionClaims.js";
 import { clientIp, mfaAccountLimiter, passwordChangeLimiter } from "../middleware/rateLimiter.js";
 import { turnstileSiteKey } from "../utils/turnstile.js";
+import { checkCode, codeRecord, newCode, waitBeforeResend, MAX_TRIES } from "../utils/emailCode.js";
+import { sendEmail, verificationEmail, resetEmail } from "../services/email/resend.service.js";
 
 // Sign-in goes through the backend so the browser never loads the Supabase
 // client, URL or key — it only ever talks to this API.
@@ -18,6 +19,11 @@ import { turnstileSiteKey } from "../utils/turnstile.js";
 // Each call gets its own short-lived client: signIn/refresh store the session
 // on the client instance, and a shared one would leak sessions between
 // concurrent requests.
+//
+// Emails: Supabase sends none. Sign-up creates the account unconfirmed and
+// this API emails a 6-digit code through Resend (services/email); entering
+// the code (with the password) confirms the email and signs the person in.
+// Password reset links are generated here and sent through Resend too.
 const router = express.Router();
 
 // Every sign-in reaches Supabase from this server, so without help Supabase's
@@ -34,8 +40,8 @@ function authClient(req) {
   });
 }
 
-// Where confirmation / reset emails send people back to. Only an origin we
-// already trust for CORS, so a request can't point the link at another site.
+// Where reset emails send people back to. Only an origin we already trust for
+// CORS, so a request can't point the link at another site.
 const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
   .split(",")
   .map((o) => o.trim())
@@ -68,6 +74,7 @@ function publicUser(user) {
 }
 
 const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const normEmail = (v) => str(v, 254).toLowerCase();
 
 // Supabase's own messages are already user-facing ("Invalid login
 // credentials", "User already registered", rate limits) and the frontend maps
@@ -82,12 +89,72 @@ function fail(res, error, fallback) {
   return res.status(status).json({ success: false, message: useless ? fallback : msg });
 }
 
+// ---------------------------------------------------------------------------
+// Email verification codes
+// ---------------------------------------------------------------------------
+
+// The auth account for an email: through its customer profile first, then the
+// auth users list (accounts without a profile).
+async function findUserByEmail(email) {
+  const { data: profile } = await supabase.from("profiles").select("id").eq("email", email).maybeSingle();
+  if (profile) {
+    const { data } = await supabase.auth.admin.getUserById(profile.id);
+    if (data?.user) return data.user;
+  }
+  for (let page = 1; page <= 50; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+    if (error || !data?.users?.length) return null;
+    const hit = data.users.find((u) => (u.email || "").toLowerCase() === email);
+    if (hit) return hit;
+    if (data.users.length < 200) return null;
+  }
+  return null;
+}
+
+// Emails a fresh code unless one went out in the last 30 seconds.
+// Returns { sent, wait } — wait = seconds until another code may be sent.
+async function sendCode(user) {
+  const wait = waitBeforeResend(user.app_metadata?.email_code);
+  if (wait) return { sent: false, wait };
+  const code = newCode();
+  const record = codeRecord(user.id, code);
+  const { error } = await supabase.auth.admin.updateUserById(user.id, { app_metadata: { email_code: record } });
+  if (error) {
+    console.error("Saving the verification code failed", error.message);
+    return { sent: false, wait: 0, failed: true };
+  }
+  const result = await sendEmail({ to: user.email, ...verificationEmail(code) });
+  return result.ok ? { sent: true, wait: 30 } : { sent: false, wait: 0, failed: true };
+}
+
+// Checks the password without letting an unconfirmed account in.
+// "ok" | "wrong" — and closes any session Supabase hands back (it does when
+// "Confirm email" is off in the dashboard).
+async function passwordMatches(req, email, password) {
+  const { data, error } = await authClient(req).auth.signInWithPassword({ email, password });
+  if (data?.session) {
+    await supabase.auth.admin.signOut(data.session.access_token, "local").catch(() => {});
+    return "ok";
+  }
+  return error?.code === "email_not_confirmed" || /email not confirmed/i.test(error?.message || "") ? "ok" : "wrong";
+}
+
+const NOT_CONFIRMED = (extra) => ({
+  success: false,
+  code: "EMAIL_NOT_CONFIRMED",
+  message: "Please verify your email first — enter the 6-digit code we emailed you.",
+  ...extra,
+});
+
 router.post("/signup", async (req, res) => {
-  const email = str(req.body?.email, 254);
+  const email = normEmail(req.body?.email);
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   const d = req.body?.data || {};
   if (!email || !password) {
     return res.status(400).json({ success: false, message: "Email and password are required." });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: "Enter a valid email address." });
   }
 
   if (password.length < 8) {
@@ -111,45 +178,116 @@ router.post("/signup", async (req, res) => {
   if (!mobile) {
     return res.status(400).json({ success: false, message: "Enter a US mobile number, e.g. (555) 234-5678." });
   }
-  // One account per mobile number (the database enforces it too, but its
-  // error reaches us as "{}").
-  const { data: taken } = await supabase.from("profiles").select("id").eq("mobile", mobile).limit(1);
-  if (taken?.length) {
-    return res.status(409).json({
-      success: false,
-      message: `This mobile number is already registered. Log in instead, or contact ${SUPPORT_EMAIL}.`,
-    });
-  }
-  const { data, error } = await authClient(req).auth.signUp({
-    email,
-    password,
-    options: {
-      emailRedirectTo: `${siteOrigin(req)}/`,
-      data: {
-        first_name: firstName,
-        last_name: lastName,
-        full_name: `${firstName} ${lastName}`.trim(),
-        mobile,
-        area_of_interest: area,
-      },
-    },
-  });
-  if (error) return fail(res, error, "Could not create the account.");
-  const existing = existingAccount(data.user, data.session);
-  if (existing === "confirmed") {
+
+  // An email that already has an account. A confirmed one is taken. One that
+  // was never confirmed is replaced by this sign-up: whoever made it never
+  // proved they own the email, and this person still has to.
+  const existing = await findUserByEmail(email);
+  if (existing && (existing.email_confirmed_at || existing.user_metadata?.account_type === "staff")) {
     return res.status(409).json({
       success: false,
       code: "EMAIL_TAKEN",
       message: "An account with this email already exists. Log in, or use Forgot password if you don't remember the password.",
     });
   }
-  if (existing === "unconfirmed") {
+
+  // One account per mobile number (the database enforces it too, but its
+  // error reaches us as "{}").
+  const { data: taken } = await supabase.from("profiles").select("id").eq("mobile", mobile).limit(2);
+  if ((taken || []).some((p) => p.id !== existing?.id)) {
     return res.status(409).json({
       success: false,
-      code: "EMAIL_NOT_CONFIRMED",
-      message: "An account with this email already exists but hasn't been confirmed yet. We've sent the confirmation link to that email again.",
+      message: `This mobile number is already registered. Log in instead, or contact ${SUPPORT_EMAIL}.`,
     });
   }
+
+  if (existing) {
+    const { error } = await supabase.auth.admin.deleteUser(existing.id);
+    if (error) return fail(res, error, "Could not create the account.");
+  }
+
+  // Created through the admin API so Supabase sends no email of its own.
+  const { data, error } = await supabase.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: false,
+    user_metadata: {
+      first_name: firstName,
+      last_name: lastName,
+      full_name: `${firstName} ${lastName}`.trim(),
+      mobile,
+      area_of_interest: area,
+    },
+  });
+  if (error) {
+    if (error.code === "email_exists" || /already been registered/i.test(error.message || "")) {
+      return res.status(409).json({ success: false, code: "EMAIL_TAKEN", message: "An account with this email already exists. Log in instead." });
+    }
+    return fail(res, error, "Could not create the account.");
+  }
+
+  const sent = await sendCode(data.user);
+  return res.json({ success: true, verify: true, email, emailSent: sent.sent, wait: sent.wait });
+});
+
+// POST /verify/send { email } — email a new code. The reply is the same
+// whether or not the email has an account waiting to be verified.
+router.post("/verify/send", async (req, res) => {
+  const email = normEmail(req.body?.email);
+  if (!email) return res.status(400).json({ success: false, message: "Email is required." });
+  const user = await findUserByEmail(email);
+  if (!user || user.email_confirmed_at) return res.json({ success: true, wait: 30 });
+  const r = await sendCode(user);
+  if (r.failed) {
+    return res.status(502).json({ success: false, message: "We couldn't send the email just now. Please try again in a minute." });
+  }
+  return res.json({ success: true, wait: r.wait });
+});
+
+// POST /verify { email, password, code } — confirms the email and signs in.
+// The password is asked for too, so a code on its own never opens an account.
+router.post("/verify", async (req, res) => {
+  const email = normEmail(req.body?.email);
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const code = String(req.body?.code || "").replace(/\D/g, "");
+  if (!email || !password || code.length !== 6) {
+    return res.status(400).json({ success: false, message: "Enter the 6-digit code from the email." });
+  }
+  const wrongCode = { success: false, code: "WRONG_CODE", message: "That code isn't right. Check the latest email and try again." };
+
+  const user = await findUserByEmail(email);
+  if (!user) return res.status(400).json(wrongCode);
+
+  if ((await passwordMatches(req, email, password)) !== "ok") {
+    return res.status(400).json({ success: false, code: "WRONG_PASSWORD", message: "That password doesn't match this account." });
+  }
+
+  if (!user.email_confirmed_at) {
+    const record = user.app_metadata?.email_code;
+    const result = checkCode(record, user.id, code);
+    if (result === "none" || result === "expired") {
+      return res.status(400).json({ success: false, code: "CODE_EXPIRED", message: "That code has expired. Send a new one." });
+    }
+    if (result === "locked") {
+      return res.status(400).json({ success: false, code: "CODE_EXPIRED", message: "Too many wrong tries. Send a new code." });
+    }
+    if (result === "wrong") {
+      const tries = (record.tries || 0) + 1;
+      await supabase.auth.admin.updateUserById(user.id, { app_metadata: { email_code: { ...record, tries } } });
+      if (tries >= MAX_TRIES) {
+        return res.status(400).json({ success: false, code: "CODE_EXPIRED", message: "Too many wrong tries. Send a new code." });
+      }
+      return res.status(400).json(wrongCode);
+    }
+    const { error } = await supabase.auth.admin.updateUserById(user.id, {
+      email_confirm: true,
+      app_metadata: { email_code: null },
+    });
+    if (error) return fail(res, error, "Could not verify the email. Please try again.");
+  }
+
+  const { data, error } = await authClient(req).auth.signInWithPassword({ email, password });
+  if (error || !data?.session) return fail(res, error, "Your email is verified. Please log in.");
   return res.json({ success: true, session: publicSession(data.session) });
 });
 
@@ -161,12 +299,26 @@ router.get("/config", (req, res) => {
 });
 
 router.post("/login", async (req, res) => {
-  const email = str(req.body?.email, 254);
+  const email = normEmail(req.body?.email);
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!email || !password) {
     return res.status(400).json({ success: false, message: "Email and password are required." });
   }
   const { data, error } = await authClient(req).auth.signInWithPassword({ email, password });
+  const unconfirmed =
+    error?.code === "email_not_confirmed" ||
+    /email not confirmed/i.test(error?.message || "") ||
+    (data?.session && !data.session.user?.email_confirmed_at);
+  if (unconfirmed) {
+    // The password was right; the email still needs its code. Send one now so
+    // the person can carry on straight away.
+    if (data?.session) await supabase.auth.admin.signOut(data.session.access_token, "local").catch(() => {});
+    const user = data?.session?.user?.id
+      ? (await supabase.auth.admin.getUserById(data.session.user.id)).data?.user
+      : await findUserByEmail(email);
+    const sent = user ? await sendCode(user) : { sent: false, wait: 0 };
+    return res.status(403).json(NOT_CONFIRMED({ email, emailSent: sent.sent, wait: sent.wait }));
+  }
   if (error) return fail(res, error, "Could not log in.");
   return res.json({ success: true, session: publicSession(data.session) });
 });
@@ -181,18 +333,28 @@ router.post("/refresh", async (req, res) => {
   return res.json({ success: true, session: publicSession(data.session) });
 });
 
+// Password reset: the link is generated here and emailed through Resend.
+// The reply is the same whether or not the email has an account.
 router.post("/forgot", async (req, res) => {
-  const email = str(req.body?.email, 254);
+  const email = normEmail(req.body?.email);
   if (!email) return res.status(400).json({ success: false, message: "Email is required." });
-  const { error } = await authClient(req).auth.resetPasswordForEmail(email, {
-    redirectTo: `${siteOrigin(req)}/?recovery=1`,
+  const { data, error } = await supabase.auth.admin.generateLink({
+    type: "recovery",
+    email,
+    options: { redirectTo: `${siteOrigin(req)}/?recovery=1` },
   });
-  // Rate limits are worth surfacing; anything else stays generic so this
-  // can't be used to probe which emails have accounts.
-  if (error?.status === 429) return fail(res, error);
-  if (error) console.error("Password reset email failed", error.message);
+  const link = data?.properties?.action_link;
+  if (error || !link) {
+    if (error && !/not found/i.test(error.message || "")) console.error("Reset link failed", error.message);
+    return res.json({ success: true });
+  }
+  const sent = await sendEmail({ to: email, ...resetEmail(link) });
+  if (!sent.ok) {
+    return res.status(502).json({ success: false, message: "We couldn't send the email just now. Please try again in a minute." });
+  }
   return res.json({ success: true });
 });
+
 
 // The signed-in user (used after an email link hands the browser its tokens).
 router.get("/user", requireAuth, (req, res) => {

@@ -96,6 +96,15 @@ export const emailAccountLimiter = perAccount({
   message: "Too many requests for this email address. Please try again in an hour.",
 });
 
+// Email-code guessing on one address: 10 wrong codes per 15 minutes (each
+// code also stops working after 5 wrong tries; see utils/emailCode.js).
+export const verifyCodeLimiter = perAccount({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  key: (req) => `verify:${emailKey(req)}`,
+  message: "Too many wrong codes. Please wait 15 minutes and try again.",
+});
+
 // Authenticator-code guessing on one account: 10 wrong codes per 15 minutes.
 // Runs after requireAuth.
 export const mfaAccountLimiter = perAccount({

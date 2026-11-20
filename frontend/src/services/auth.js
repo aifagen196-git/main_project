@@ -15,6 +15,14 @@ export async function signUp(email, password, { firstName, lastName, mobile, are
   }, captchaToken)
 }
 
+export async function sendVerificationCode(email) {
+  return auth.sendVerificationCode(email)
+}
+
+export async function verifyEmail(email, password, code) {
+  return auth.verifyEmail(email, password, code)
+}
+
 export async function signIn(email, password, captchaToken) {
   return auth.signIn(email, password, captchaToken)
 }

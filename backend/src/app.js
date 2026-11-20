@@ -17,6 +17,7 @@ import {
   refreshRateLimiter,
   loginAccountLimiter,
   emailAccountLimiter,
+  verifyCodeLimiter,
 } from "./middleware/rateLimiter.js";
 import { requireTurnstile } from "./middleware/requireTurnstile.js";
 import { turnstileSiteKey } from "./utils/turnstile.js";
@@ -124,7 +125,7 @@ app.get("/api/health", (req, res) => {
 // Sign-in, proxied so the browser never talks to Supabase (see auth.routes.js).
 // Per visitor IP, then per account (the code check and password change have
 // per-account limits inside auth.routes.js, after sign-in is checked).
-app.use(["/api/auth/login", "/api/auth/signup", "/api/auth/forgot", "/api/auth/mfa/verify"], authRateLimiter);
+app.use(["/api/auth/login", "/api/auth/signup", "/api/auth/forgot", "/api/auth/mfa/verify", "/api/auth/verify"], authRateLimiter);
 // The "are you human" check (Cloudflare Turnstile) runs before the per-account
 // limit, so a bot that can't pass it can't lock anyone out either.
 app.use("/api/auth/login", requireTurnstile("login"), loginAccountLimiter);
@@ -132,7 +133,9 @@ app.use("/api/auth/signup", requireTurnstile("signup"));
 if (process.env.NODE_ENV === "production" && !turnstileSiteKey()) {
   console.warn("TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY not set: sign-in and sign-up have no bot check.");
 }
-app.use(["/api/auth/signup", "/api/auth/forgot"], emailAccountLimiter);
+app.use(["/api/auth/signup", "/api/auth/forgot", "/api/auth/verify/send"], emailAccountLimiter);
+// Code guessing on one email: wrong codes per 15 minutes (exact path, not /verify/send).
+app.post("/api/auth/verify", verifyCodeLimiter);
 app.use("/api/auth/refresh", refreshRateLimiter);
 app.use("/api/auth", sessionRateLimiter, authRoutes);
 

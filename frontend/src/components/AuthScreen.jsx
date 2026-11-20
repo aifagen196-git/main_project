@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { signIn, signUp, sendPasswordReset, getAuthConfig } from "../services/auth";
+import { signIn, signUp, sendPasswordReset, getAuthConfig, sendVerificationCode, verifyEmail } from "../services/auth";
 import { AREAS_OF_INTEREST } from "../utils/areas";
 import { PLACED_AT } from "../data/companies";
 import Turnstile from "./common/Turnstile";
@@ -143,9 +143,46 @@ export default function AuthScreen({ onBack }) {
   const [captcha, setCaptcha] = useState("");
   const turnstile = useRef(null);
 
+  // Email verification: after sign-up (or logging in before verifying) the
+  // person types the 6-digit code we emailed. wait = seconds until "Resend".
+  const [code, setCode] = useState("");
+  const [wait, setWait] = useState(0);
+
   const isSignup = mode === "signup";
   const isForgot = mode === "forgot";
-  const needsCheck = Boolean(siteKey) && !isForgot;
+  const isVerify = mode === "verify";
+  const needsCheck = Boolean(siteKey) && !isForgot && !isVerify;
+
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  function startVerify(info = {}) {
+    if (info.email) setEmail(info.email);
+    setCode("");
+    setWait(info.wait || 0);
+    setError("");
+    setMode("verify");
+    setNotice(
+      info.emailSent === false && !info.wait
+        ? `We couldn't send the code just now. Press "Send a new code".`
+        : "We emailed you a 6-digit code. It can take a minute to arrive — check spam too.",
+    );
+  }
+
+  async function resendCode() {
+    setError("");
+    setNotice("");
+    try {
+      const r = await sendVerificationCode(email.trim());
+      setWait(r.wait || 30);
+      setNotice("A new code is on its way.");
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    }
+  }
 
   useEffect(() => {
     getAuthConfig().then((c) => setSiteKey(c?.turnstileSiteKey || null));
@@ -168,27 +205,27 @@ export default function AuthScreen({ onBack }) {
     }
     try {
       setLoading(true);
-      if (isForgot) {
+      if (isVerify) {
+        await verifyEmail(email.trim(), password, code.replace(/\D/g, ""));
+      } else if (isForgot) {
         await sendPasswordReset(email.trim());
         setNotice(
           "If an account exists for that email, a reset link is on its way. Check your inbox (and spam).",
         );
       } else if (isSignup) {
-        const session = await signUp(email.trim(), password, {
+        const res = await signUp(email.trim(), password, {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           mobile: `+1${mobile.replace(/\D/g, "").slice(-10)}`,
           areaOfInterest: area,
         }, captcha);
-        // With email confirmation off, sign-up signs the user straight in and
-        // the app moves on by itself. Only ask them to check their inbox when
-        // Supabase is still waiting on a confirmation click.
-        if (!session) setNotice("Account created — check your email to confirm, then log in.");
+        if (res?.verify) startVerify(res);
       } else {
         await signIn(email.trim(), password, captcha);
       }
     } catch (err) {
-      setError(friendlyAuthError(err));
+      if (err.code === "EMAIL_NOT_CONFIRMED") startVerify(err.data);
+      else setError(friendlyAuthError(err));
     } finally {
       setLoading(false);
       // Each token works once: get a fresh one for the next try.
@@ -433,14 +470,18 @@ export default function AuthScreen({ onBack }) {
               color: C.ink,
             }}
           >
-            {isForgot
+            {isVerify
+              ? "Verify your email"
+              : isForgot
               ? "Reset your password"
               : isSignup
                 ? "Create your account"
                 : "Welcome back"}
           </h1>
           <p style={{ margin: "10px 0 0", fontSize: 14.5, color: C.muted }}>
-            {isForgot
+            {isVerify
+              ? `Enter the 6-digit code we sent to ${email}.`
+              : isForgot
               ? "Enter your account email and we'll send you a link to set a new password."
               : isSignup
                 ? "Start matching with roles built for you."
@@ -540,6 +581,42 @@ export default function AuthScreen({ onBack }) {
               </label>
             )}
 
+            {isVerify && (
+              <label style={{ display: "block" }}>
+                <span style={fieldLabel}>Verification code</span>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  title="The 6-digit code from the email"
+                  placeholder="123456"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  className="v3-input"
+                  style={{ ...fieldInput, fontFamily: C.mono, fontSize: 22, letterSpacing: ".4em" }}
+                />
+                <span style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 8, fontSize: 12.5 }}>
+                  <span style={{ color: C.faint }}>Didn't get it? Check spam.</span>
+                  <a
+                    href="#"
+                    aria-disabled={wait > 0}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (wait <= 0) resendCode();
+                    }}
+                    style={{ fontWeight: 600, color: wait > 0 ? C.faint : C.brand, cursor: wait > 0 ? "default" : "pointer" }}
+                  >
+                    {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
+                  </a>
+                </span>
+              </label>
+            )}
+
+            {!isVerify && (
             <label style={{ display: "block" }}>
               <span style={fieldLabel}>Email</span>
               <input
@@ -553,8 +630,9 @@ export default function AuthScreen({ onBack }) {
                 style={fieldInput}
               />
             </label>
+            )}
 
-            {!isForgot && (
+            {!isForgot && !isVerify && (
               <label style={{ display: "block" }}>
                 <span
                   style={{
@@ -630,7 +708,9 @@ export default function AuthScreen({ onBack }) {
             >
               {loading
                 ? "Please wait…"
-                : isForgot
+                : isVerify
+                  ? "Verify and continue"
+                  : isForgot
                   ? "Send reset link"
                   : isSignup
                     ? "Create account"
@@ -639,7 +719,9 @@ export default function AuthScreen({ onBack }) {
           </form>
 
           <p style={{ margin: "26px 0 0", fontSize: 13.5, color: C.muted }}>
-            {isForgot
+            {isVerify
+              ? "Wrong email? "
+              : isForgot
               ? "Remembered it? "
               : isSignup
                 ? "Already have an account? "
@@ -648,11 +730,11 @@ export default function AuthScreen({ onBack }) {
               href="#"
               onClick={(e) => {
                 e.preventDefault();
-                switchMode(isSignup || isForgot ? "login" : "signup");
+                switchMode(isVerify ? "signup" : isSignup || isForgot ? "login" : "signup");
               }}
               style={{ fontWeight: 700, color: C.brand }}
             >
-              {isSignup || isForgot ? "Log in" : "Create an account"}
+              {isVerify ? "Start over" : isSignup || isForgot ? "Log in" : "Create an account"}
             </a>
           </p>
 
