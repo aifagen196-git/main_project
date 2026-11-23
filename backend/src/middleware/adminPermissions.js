@@ -14,6 +14,7 @@ export const ADMIN_SECTIONS = [
   "system",
   "employees",
   "attendance",
+  "support",
 ];
 
 // Route path (inside /api/admin) -> section. First match wins. A path that
@@ -33,6 +34,7 @@ const ROUTE_SECTIONS = [
   [/^\/system-health(\/|$)/, "system"],
   [/^\/employees(\/|$)/, "employees"],
   [/^\/attendance(\/|$)/, "attendance"],
+  [/^\/support(\/|$)/, "support"],
 ];
 
 export function sectionFor(path) {

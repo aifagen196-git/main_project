@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { ADMIN_SECTIONS, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
 import staffRoutes from "./adminStaff.routes.js";
+import supportRoutes from "./adminSupport.routes.js";
 
 // All routes here are mounted behind requireAuth + requireAdmin in app.js.
 const router = express.Router();
@@ -29,6 +30,8 @@ router.get("/me", (req, res) => {
 
 // Employees and attendance (adminStaff.routes.js), behind the same guard.
 router.use(staffRoutes);
+// Customer help chats (adminSupport.routes.js): the "support" section.
+router.use("/support", supportRoutes);
 
 // Matches frontend/src/utils/plan.js — two paid tiers, no free tier.
 const PLAN_VALUES = ["none", "basic", "premium"];

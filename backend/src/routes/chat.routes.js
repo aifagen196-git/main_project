@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 
 import { supabase } from "../config/supabase.js";
 import { staffDirectory, personOut } from "../services/staff/directory.js";
+import { BLOCKED_EXT, safeName } from "../services/chat/files.js";
 
 // Staff messaging (migration 0038): direct chats and groups between employees
 // and admins, with file attachments. Mounted behind requireAuth +
@@ -350,15 +351,7 @@ router.post("/conversations/:id/messages", async (req, res) => {
   }
 });
 
-// Files people can't open safely or that are just executables.
-const BLOCKED_EXT = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|apk|dll|sh|html?|svg|xhtml)$/i;
-const safeName = (n) =>
-  String(n || "file")
-    .normalize("NFKC")
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(-120) || "file";
+// File rules (blocked types, safe names) are shared with support chat: services/chat/files.js.
 
 // POST /conversations/:id/files (multipart: file, body?) — a message with a file.
 router.post("/conversations/:id/files", (req, res, next) => {
