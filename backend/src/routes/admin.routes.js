@@ -7,8 +7,9 @@ import { validArea } from "../utils/profileFields.js";
 import { toAdminE164 } from "../utils/phone.js";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { ADMIN_SECTIONS, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
+import { ADMIN_SECTIONS, adminCan, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
 import staffRoutes from "./adminStaff.routes.js";
+import { clearStaffDirectory } from "../services/staff/directory.js";
 import supportRoutes from "./adminSupport.routes.js";
 
 // All routes here are mounted behind requireAuth + requireAdmin in app.js.
@@ -33,6 +34,23 @@ router.use(staffRoutes);
 // Customer help chats (adminSupport.routes.js): the "support" section.
 router.use("/support", supportRoutes);
 
+// A staff account's sign-in (password, email) is guarded more tightly than a
+// customer's: an admin's only by a super admin, an employee's only by someone
+// who also manages employees. Returns an error message, or null if allowed.
+async function staffSignInGuard(req, userId) {
+  const [{ data: admin }, { data: employee }] = await Promise.all([
+    supabase.from("admins").select("user_id").eq("user_id", userId).maybeSingle(),
+    supabase.from("employees").select("user_id").eq("user_id", userId).maybeSingle(),
+  ]);
+  if (admin && req.admin?.role !== "super_admin") {
+    return "Only a super admin can change an admin's sign-in details.";
+  }
+  if (employee && !adminCan(req.admin, "employees")) {
+    return "Changing an employee's sign-in details needs the Employees section.";
+  }
+  return null;
+}
+
 // Matches frontend/src/utils/plan.js — two paid tiers, no free tier.
 const PLAN_VALUES = ["none", "basic", "premium"];
 const STATUS_VALUES = ["inactive", "trialing", "active", "past_due", "canceled"];
@@ -55,6 +73,8 @@ const isMissingTable = (msg = "") =>
 
 let auditTableMissing = false;
 async function logAudit(req, { action, targetType, targetId, detail }) {
+  // Adding or removing an admin changes who counts as staff (messages, meetings).
+  if (action.startsWith("admin.")) clearStaffDirectory();
   if (auditTableMissing) return;
   const { error } = await supabase.from("admin_audit_log").insert({
     actor_id: req.user?.id || null,
@@ -85,6 +105,16 @@ async function countRows(table, apply = (q) => q) {
   // legitimate zero. Treat null as the failure it is.
   if (count == null) throw new Error(`${table}: no count returned (does the table exist?)`);
   return count;
+}
+
+const jobCount = (apply) => countRows("jobs", apply).catch(() => null);
+
+// Runs fn over items a few at a time. Counting jobs for ~50 sources all at
+// once made some counts hit the database's statement timeout.
+async function inBatches(items, size, fn) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -128,15 +158,17 @@ router.get("/overview", async (req, res) => {
       countRows("profiles", activePlan("basic", "monthly")),
       countRows("profiles", activePlan("basic", "semiannual")),
       countRows("profiles", activePlan("premium", "semiannual")),
-      countRows("jobs", (q) => q.eq("is_active", true)),
-      countRows("jobs"),
-      countRows("jobs", (q) => q.gte("created_at", d1)),
+      // Job counts can time out while collectors are writing; they show as
+      // unknown (null) then, rather than failing the whole dashboard.
+      jobCount((q) => q.eq("is_active", true)),
+      jobCount(),
+      jobCount((q) => q.gte("created_at", d1)),
       countRows("internal_jobs"),
       // Deactivated rows are never removed by the retention policy (it keys on
       // expires_at / last_seen, not is_active), so they accumulate silently.
-      countRows("jobs", (q) => q.eq("is_active", false)),
+      jobCount((q) => q.eq("is_active", false)),
       // Stale enough that cleanup_old_jobs() would take them, if it ran.
-      countRows("jobs", (q) => q.lt("last_seen", isoDaysAgo(14))),
+      jobCount((q) => q.lt("last_seen", isoDaysAgo(14))),
       countRows("applications"),
       countRows("saved_jobs"),
       countRows("resumes"),
@@ -625,6 +657,8 @@ router.patch("/users/:id/details", async (req, res) => {
       return res.status(400).json({ success: false, message: "Enter a valid email address." });
     }
     if (next !== (before.email || "").toLowerCase()) {
+      const blocked = await staffSignInGuard(req, id);
+      if (blocked) return res.status(403).json({ success: false, code: "ADMIN_PERMISSION", message: blocked });
       const { error: authErr } = await supabase.auth.admin.updateUserById(id, {
         email: next,
         email_confirm: true,
@@ -690,6 +724,8 @@ router.post("/users/:id/password", async (req, res) => {
 
   const { data: profile } = await supabase.from("profiles").select("email").eq("id", id).maybeSingle();
   if (!profile) return res.status(404).json({ success: false, message: "User not found." });
+  const blocked = await staffSignInGuard(req, id);
+  if (blocked) return res.status(403).json({ success: false, code: "ADMIN_PERMISSION", message: blocked });
 
   if (sendResetEmail === true) {
     if (!profile.email) return res.status(400).json({ success: false, message: "This account has no email address." });
@@ -1182,14 +1218,13 @@ router.get("/collector-runs", async (req, res) => {
     if (!latestBySource.has(r.source)) latestBySource.set(r.source, r);
   }
   const since = isoDaysAgo(1);
-  const latest = await Promise.all(
-    [...latestBySource.values()].map(async (r) => {
-      if (r.source === "cleanupExpiredJobs") return r;
-      const seen24h = await countRows("jobs", (q) => q.eq("source", r.source).gte("last_seen", since));
-      const status = r.status === "ok" && seen24h === 0 ? "empty" : r.status;
-      return { ...r, seen24h, status };
-    }),
-  );
+  // A count that still fails is null (unknown) rather than failing the page.
+  const latest = await inBatches([...latestBySource.values()], 5, async (r) => {
+    if (r.source === "cleanupExpiredJobs") return r;
+    const seen24h = await countRows("jobs", (q) => q.eq("source", r.source).gte("last_seen", since)).catch(() => null);
+    const status = r.status === "ok" && seen24h === 0 ? "empty" : r.status;
+    return { ...r, seen24h, status };
+  });
 
   // When the collectors stop entirely (e.g. GitHub refuses to start the
   // scheduled runs), no run rows are written at all, so the per-source
@@ -1263,13 +1298,13 @@ router.get("/jobs/sources", async (req, res) => {
   const names = [
     ...new Set([...(runs.data || []), ...(recent.data || [])].map((r) => r.source).filter(Boolean)),
   ].sort();
-  const sources = await Promise.all(
-    names.map(async (name) => ({
-      source: name,
-      total: await countRows("jobs", (q) => q.eq("source", name)),
-      active: await countRows("jobs", (q) => q.eq("source", name).eq("is_active", true)),
-    })),
-  );
+  // A count that still fails is null (unknown) rather than failing the list.
+  const safeCount = (apply) => countRows("jobs", apply).catch(() => null);
+  const sources = await inBatches(names, 5, async (name) => ({
+    source: name,
+    total: await safeCount((q) => q.eq("source", name)),
+    active: await safeCount((q) => q.eq("source", name).eq("is_active", true)),
+  }));
 
   return res.json({ success: true, sources });
 });

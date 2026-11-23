@@ -79,6 +79,29 @@ the latest commit is what you expect: `git log --oneline -1`.
   Migrations are not undone; they are written to be safe to re-run.
 - **Look at the CI result** on GitHub for the commit first (green tick = tests passed).
 
+## Staff tools release (admin roles, employees, messages, support chat, meetings)
+
+One release that adds: super admins and sub-admins with chosen sections, employees and
+attendance, staff messages, the website's Help chat (customers talk to admins), and
+meetings. In this order:
+
+1. **Database:** migrations `0036` to `0040`. These were already run on the live database
+   on 2026-11-21 to 2026-11-24, so there is nothing to run unless the database was
+   restored or replaced.
+2. **API:** release as usual (above). New optional settings: `TEAM_PORTAL_URL`, and the
+   two Google settings in the section below. Nothing else changes in `.env`.
+3. **Admin console:** rebuild and copy it as before. It now has Support, Messages,
+   Meetings, Employees and Attendance. The existing admin is a super admin. Other
+   admins are added in System, where a super admin picks their role and sections.
+4. **Employee portal:** the steps in the next section.
+5. **Check:** the website shows a "Help" button at the bottom right after signing in;
+   a message sent there appears in the admin console under Support.
+
+Who can do what: a super admin can do everything. A sub-admin only opens the sections
+ticked for them, plus Messages and Meetings, which every admin has. Only a super admin
+can change another admin's password, email or two-step sign-in. Changing an employee's
+password or email also needs the Employees section.
+
 ## Employee portal (team.aifagenlabs.com)
 
 A separate small website for employees: messages, their attendance and their profile.
