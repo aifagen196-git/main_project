@@ -139,6 +139,21 @@ Employees are added in the admin console (Team, Employees). Each new employee ge
 invitation email, chooses a password, and sets up an authenticator app on first sign-in.
 If someone loses their phone, an admin uses "Reset two-step" on the Employees page.
 
+### Installing the portals as apps
+
+The employee portal and the admin console can be installed like apps: on Android and
+desktop Chrome/Edge an "Install" button appears; on iPhone/iPad, Share → Add to Home
+Screen. They then open full screen from their own icon. For this to work:
+
+- Serve them over **HTTPS** (Caddy does this automatically).
+- Serve `sw.js` and `manifest.webmanifest` from the site root, as built (`dist/`).
+  Don't give `sw.js` a long cache time; Caddy's default `file_server` is fine.
+- The files in `dist/assets/` have content hashes in their names and can be cached
+  for a long time.
+
+The app keeps only its own screens on the device (HTML, scripts, icons), never account
+data. A new release shows up the next time the app is opened.
+
 ## Google Meet for staff meetings (optional)
 
 Without this, staff schedule meetings by pasting a link (Meet, Zoom, Teams). With it,
