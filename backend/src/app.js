@@ -32,6 +32,8 @@ import paymentsRoutes from "./routes/payments.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import { razorpayWebhook } from "./routes/paymentsWebhook.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
+import chatRoutes from "./routes/chat.routes.js";
+import { requireStaff } from "./middleware/requireStaff.js";
 
 const app = express();
 
@@ -151,6 +153,8 @@ const heavyWrites = (req, res, next) =>
 app.use("/api/profile", requireAuth, apiRateLimiter, heavyWrites, profileRoutes);
 app.use("/api/payments", requireAuth, apiRateLimiter, requireVerified, paymentsRoutes);
 app.use("/api/admin", requireAuth, requireAdmin, adminRoutes);
+// Staff messaging (admin portal + employee portal; see chat.routes.js).
+app.use("/api/chat", requireAuth, apiRateLimiter, requireStaff, chatRoutes);
 
 app.use("/api/jobs", requireAuth, apiRateLimiter, requireVerified, requireActivePlan, jobsRoutes);
 app.use("/api/saved-jobs", requireAuth, apiRateLimiter, requireVerified, requireActivePlan, savedJobsRoutes);

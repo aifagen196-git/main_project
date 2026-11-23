@@ -1,5 +1,6 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
+import { clearStaffDirectory } from "../services/staff/directory.js";
 
 // Employees and day-level attendance (migration 0037). Mounted inside the
 // admin router, after its section guard: /employees needs the "employees"
@@ -19,6 +20,7 @@ const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !
 const isMonth = (v) => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 
 async function audit(req, action, targetId, detail) {
+  if (action.startsWith("employee.")) clearStaffDirectory();
   const { error } = await supabase.from("admin_audit_log").insert({
     actor_id: req.user?.id || null,
     actor_email: req.user?.email || null,
