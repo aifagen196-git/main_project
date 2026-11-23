@@ -132,6 +132,32 @@ router.patch("/employees/:id", async (req, res) => {
   return res.json({ success: true, employee: data });
 });
 
+// POST /employees/:id/reset-mfa — removes the employee's authenticator app
+// (lost or new phone). They set a new one up at their next sign-in. An admin
+// account's two-step sign-in can only be reset by a super admin.
+router.post("/employees/:id/reset-mfa", async (req, res) => {
+  const id = req.params.id;
+  if (id === req.user.id) return res.status(400).json({ success: false, message: "You can't reset your own two-step sign-in here." });
+  const [{ data: emp }, { data: targetAdmin }] = await Promise.all([
+    supabase.from("employees").select("email").eq("user_id", id).maybeSingle(),
+    supabase.from("admins").select("user_id").eq("user_id", id).maybeSingle(),
+  ]);
+  if (!emp) return res.status(404).json({ success: false, message: "Employee not found." });
+  if (targetAdmin && req.admin?.role !== "super_admin") {
+    return res.status(403).json({ success: false, message: "Only a super admin can reset an admin's two-step sign-in." });
+  }
+
+  const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId: id });
+  if (error) return res.status(502).json({ success: false, message: "Could not read their sign-in settings." });
+  const factors = data?.factors || [];
+  for (const f of factors) {
+    const { error: delErr } = await supabase.auth.admin.mfa.deleteFactor({ id: f.id, userId: id });
+    if (delErr) return res.status(502).json({ success: false, message: "Could not reset their two-step sign-in." });
+  }
+  await audit(req, "employee.reset_mfa", id, { email: emp.email, removed: factors.length });
+  return res.json({ success: true, removed: factors.length });
+});
+
 // POST /employees/:id/invite — send the set-password email again.
 router.post("/employees/:id/invite", async (req, res) => {
   const { data: emp } = await supabase.from("employees").select("email, status").eq("user_id", req.params.id).maybeSingle();

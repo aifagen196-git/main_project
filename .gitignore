@@ -44,6 +44,7 @@ frontend.zip
 # just untracked.
 /verify/
 /admin/
+/team/
 /IMPLEMENTATION_NOTES.md
 
 # job-engine/ is NOT tracked here — it's its own repo

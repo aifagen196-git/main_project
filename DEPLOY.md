@@ -79,6 +79,43 @@ the latest commit is what you expect: `git log --oneline -1`.
   Migrations are not undone; they are written to be safe to re-run.
 - **Look at the CI result** on GitHub for the commit first (green tick = tests passed).
 
+## Employee portal (team.aifagenlabs.com)
+
+A separate small website for employees: messages, their attendance and their profile.
+Like the admin console, its source is handed over separately (it is not in this repo).
+It only talks to the API, so it holds no keys.
+
+1. DNS: an `A` record for `team` pointing at the server.
+2. `.env`: add `https://team.aifagenlabs.com` to `CORS_ORIGIN`, and set
+   `TEAM_PORTAL_URL=https://team.aifagenlabs.com` (where invitation and password emails
+   send employees). Then `docker compose up -d`.
+3. Supabase, Authentication, URL Configuration, Redirect URLs: add
+   `https://team.aifagenlabs.com/**`. Without it, invitation and reset links land on the
+   main website instead.
+4. Build it: in the portal folder run `npm ci`, then `npm run build` with `VITE_API_URL`
+   set to the API's public address (the same value the admin console uses). Copy the
+   `dist/` folder to the server, for example to `./team/dist`.
+5. Caddy: serve those files on the new address, sending every unknown path to
+   `index.html`. A block like this (mount `./team/dist` into the Caddy container at
+   `/srv/team`, read-only):
+
+   ```
+   team.aifagenlabs.com {
+       root * /srv/team
+       try_files {path} /index.html
+       file_server
+       header {
+           X-Frame-Options DENY
+           X-Content-Type-Options nosniff
+           Referrer-Policy no-referrer
+       }
+   }
+   ```
+
+Employees are added in the admin console (Team, Employees). Each new employee gets an
+invitation email, chooses a password, and sets up an authenticator app on first sign-in.
+If someone loses their phone, an admin uses "Reset two-step" on the Employees page.
+
 ## Looking after it
 
 ```bash
