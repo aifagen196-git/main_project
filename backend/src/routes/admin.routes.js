@@ -109,11 +109,19 @@ async function countRows(table, apply = (q) => q) {
 
 const jobCount = (apply) => countRows("jobs", apply).catch(() => null);
 
-// Runs fn over items a few at a time. Counting jobs for ~50 sources all at
+// Runs fn over items with at most `size` running at once (a pool, so one
+// slow item doesn't hold up the rest). Counting jobs for ~50 sources all at
 // once made some counts hit the database's statement timeout.
 async function inBatches(items, size, fn) {
-  const out = [];
-  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
   return out;
 }
 
@@ -1219,7 +1227,7 @@ router.get("/collector-runs", async (req, res) => {
   }
   const since = isoDaysAgo(1);
   // A count that still fails is null (unknown) rather than failing the page.
-  const latest = await inBatches([...latestBySource.values()], 5, async (r) => {
+  const latest = await inBatches([...latestBySource.values()], 8, async (r) => {
     if (r.source === "cleanupExpiredJobs") return r;
     const seen24h = await countRows("jobs", (q) => q.eq("source", r.source).gte("last_seen", since)).catch(() => null);
     const status = r.status === "ok" && seen24h === 0 ? "empty" : r.status;
@@ -1300,7 +1308,7 @@ router.get("/jobs/sources", async (req, res) => {
   ].sort();
   // A count that still fails is null (unknown) rather than failing the list.
   const safeCount = (apply) => countRows("jobs", apply).catch(() => null);
-  const sources = await inBatches(names, 5, async (name) => ({
+  const sources = await inBatches(names, 8, async (name) => ({
     source: name,
     total: await safeCount((q) => q.eq("source", name)),
     active: await safeCount((q) => q.eq("source", name).eq("is_active", true)),
