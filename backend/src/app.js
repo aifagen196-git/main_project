@@ -35,6 +35,7 @@ import adminRoutes from "./routes/admin.routes.js";
 import chatRoutes from "./routes/chat.routes.js";
 import teamRoutes from "./routes/team.routes.js";
 import supportRoutes from "./routes/support.routes.js";
+import meetingsRoutes from "./routes/meetings.routes.js";
 import { requireStaff } from "./middleware/requireStaff.js";
 
 const app = express();
@@ -157,6 +158,8 @@ app.use("/api/payments", requireAuth, apiRateLimiter, requireVerified, paymentsR
 app.use("/api/admin", requireAuth, requireAdmin, adminRoutes);
 // Staff messaging (admin portal + employee portal; see chat.routes.js).
 app.use("/api/chat", requireAuth, apiRateLimiter, requireStaff, chatRoutes);
+// Staff meetings, Google Meet when configured (meetings.routes.js).
+app.use("/api/meetings", requireAuth, apiRateLimiter, requireStaff, meetingsRoutes);
 // Employee portal: own profile and attendance (team.routes.js).
 app.use("/api/team", requireAuth, apiRateLimiter, teamRoutes);
 // Customer help chat with the support team (support.routes.js). No plan

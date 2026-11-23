@@ -116,6 +116,24 @@ Employees are added in the admin console (Team, Employees). Each new employee ge
 invitation email, chooses a password, and sets up an authenticator app on first sign-in.
 If someone loses their phone, an admin uses "Reset two-step" on the Employees page.
 
+## Google Meet for staff meetings (optional)
+
+Without this, staff schedule meetings by pasting a link (Meet, Zoom, Teams). With it,
+the "Schedule a meeting" form can create a Google Meet link and Google emails calendar
+invitations. Needs the Google Workspace account; recording needs Business Standard or higher.
+
+1. In Google Workspace, create (or choose) a user that owns the meetings calendar, for
+   example `meetings@aifagenlabs.com`.
+2. Google Cloud console: create a project, enable the **Google Calendar API**, create a
+   **service account**, and add a **JSON key** for it. Keep the key file secret.
+3. Google Workspace Admin console: Security, Access and data control, API controls,
+   **Domain-wide delegation**, Add new: the service account's client ID, scope
+   `https://www.googleapis.com/auth/calendar.events`.
+4. On the server only (never in git): put the key file next to `.env`, mount it into the
+   API container read-only, and set in `.env`:
+   `GOOGLE_SERVICE_ACCOUNT_FILE=/path/inside/container/google-key.json` and
+   `GOOGLE_CALENDAR_USER=meetings@aifagenlabs.com`. Then `docker compose up -d`.
+
 ## Looking after it
 
 ```bash
