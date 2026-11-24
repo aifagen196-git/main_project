@@ -118,6 +118,7 @@ export default function AppShell({ profile, refresh, exit }) {
                 }
               >
               <PageErrorBoundary key={pathname}>
+              <div key={pathname} className="page-enter">
               <Routes>
                 <Route
                   path="/"
@@ -177,6 +178,7 @@ export default function AppShell({ profile, refresh, exit }) {
                     been removed (e.g. the old /prep screen). */}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
+              </div>
               </PageErrorBoundary>
               </Suspense>
             </div>

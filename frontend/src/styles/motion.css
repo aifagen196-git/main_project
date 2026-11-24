@@ -1,0 +1,104 @@
+/* Motion for the whole site. Short, eased, and purposeful: things settle into
+   place rather than bounce around. Everything here switches off for people
+   who ask their device to reduce motion (bottom of the file).
+
+   Rule learned the hard way: entrance animations use fill-mode "backwards",
+   never "both". A finished "both" animation leaves an identity transform on
+   the element, which turns it into the containing block for any
+   position:fixed child (drawers, modals) and drags them off-screen. */
+
+:root {
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
+}
+
+html { scroll-behavior: smooth; }
+
+/* ---- page change (signed-in app) */
+@keyframes pageIn {
+  from { opacity: 0; transform: translateY(10px); filter: blur(2px); }
+  to   { opacity: 1; transform: none; filter: none; }
+}
+.page-enter { animation: pageIn .5s var(--ease-out) backwards; }
+
+/* ---- cards and buttons */
+.v3-card { transition: transform .35s var(--ease-out), box-shadow .35s var(--ease-out), border-color .25s ease; }
+.btn-brand, .v3-btn-dark, .lp-btn { transition: transform .18s var(--ease-out), background .2s ease, color .2s ease, filter .2s ease, box-shadow .25s ease; }
+.btn-brand:active, .v3-btn-dark:active, .lp-btn:active { transform: scale(.97); }
+
+/* ---- sidebar: one marker that glides to the current page */
+.nav-marker {
+  position: absolute; left: 28px; width: 3px; border-radius: 2px; background: var(--brand);
+  transition: transform .45s var(--ease-out), height .45s var(--ease-out), opacity .2s ease;
+  pointer-events: none; z-index: 2;
+}
+.nav-marker[data-ready="false"] { transition: none; }
+.v3-navbtn { transition: background .25s ease, color .25s ease; }
+
+/* ---- theme switch: cross-fade the whole page (View Transitions API) */
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: .45s; animation-timing-function: var(--ease-in-out); }
+
+/* ---- home page */
+@keyframes lineUp { from { transform: translateY(105%); } to { transform: none; } }
+.lp-line { display: block; overflow: hidden; padding-bottom: .08em; margin-bottom: -.08em; }
+.lp-line > span { display: inline-block; animation: lineUp .9s var(--ease-out) backwards; }
+
+@keyframes fadeRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.lp-rise { animation: fadeRise .8s var(--ease-out) backwards; }
+
+@keyframes rowIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+.lp-row { animation: rowIn .6s var(--ease-out) backwards; }
+
+@keyframes noteDrop {
+  0%   { opacity: 0; transform: translateY(-26px) rotate(-9deg) scale(1.04); }
+  60%  { opacity: 1; transform: translateY(3px) rotate(-1.2deg); }
+  100% { opacity: 1; transform: rotate(-2.2deg); }
+}
+.lp-note-in { animation: noteDrop 1s var(--ease-out) 1.25s backwards; }
+
+@keyframes sheetIn { from { opacity: 0; transform: translateY(24px) rotate(.6deg); } to { opacity: 1; transform: none; } }
+.lp-sheet-in { animation: sheetIn 1s var(--ease-out) .35s backwards; }
+
+/* underline that draws in from the left */
+.lp-navlink, .lp-draw { background-image: linear-gradient(currentColor, currentColor); background-size: 0% 1.5px;
+  background-repeat: no-repeat; background-position: 0 100%; transition: background-size .35s var(--ease-out), color .2s ease; padding-bottom: 2px; }
+.lp-navlink:hover, .lp-draw:hover { background-size: 100% 1.5px; }
+
+/* arrow that nudges forward on hover */
+.lp-arrow { display: inline-block; transition: transform .3s var(--ease-out); }
+.lp-btn:hover .lp-arrow { transform: translateX(4px); }
+
+/* cards lift a little */
+.lp-card { transition: transform .45s var(--ease-out), box-shadow .45s var(--ease-out), border-color .3s ease; }
+.lp-card:hover { transform: translateY(-3px); box-shadow: 0 22px 44px -30px rgba(23, 19, 14, .35); }
+
+/* FAQ: height animates (grid 0fr -> 1fr) */
+.lp-acc { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s var(--ease-out); }
+.lp-acc[data-open="true"] { grid-template-rows: 1fr; }
+.lp-acc > div { overflow: hidden; }
+.lp-acc p { opacity: 0; transform: translateY(-4px); transition: opacity .3s ease, transform .35s var(--ease-out); }
+.lp-acc[data-open="true"] p { opacity: 1; transform: none; transition-delay: .08s; }
+.lp-plus { transition: transform .4s var(--ease-out); }
+[data-open="true"] > .lp-plus, button[aria-expanded="true"] .lp-plus { transform: rotate(45deg); }
+
+/* steps: number fills with the accent as the step reaches the middle of the screen */
+.lp-step .lp-num { transition: color .5s ease, transform .5s var(--ease-out); display: inline-block; }
+.lp-step:not(.is-current) .lp-num { color: var(--lp-ink-3); }
+.lp-step.is-current .lp-num { transform: translateX(4px); }
+
+/* reveal (used by .lp-reveal in landing.css) gets a touch of blur-to-sharp */
+.lp-reveal { filter: blur(3px); transition: opacity .8s var(--ease-out), transform .8s var(--ease-out), filter .8s var(--ease-out) !important; }
+.lp-reveal.is-in { filter: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0ms !important;
+  }
+  .lp-reveal { filter: none; }
+}

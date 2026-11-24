@@ -8,6 +8,14 @@ import { getLatestResume } from "../services/resume";
 import { getSavedJobIds } from "../services/savedJobs";
 import { matchHex } from "../utils/matchHex";
 import { formatCompany } from "../utils/jobDisplay";
+import { useCountUp } from "../hooks/useCountUp";
+
+/* A number that rolls up from 0 when it first arrives; "--" while loading. */
+function CountUp({ value }) {
+  const n = Number(value);
+  const shown = useCountUp(Number.isFinite(n) ? n : null);
+  return Number.isFinite(n) ? shown.toLocaleString("en-US") : value;
+}
 
 /* Presentation is an exact port of the "AIFAGen v3" dashboard. All data below
    is the app's own live account data — only the rendering changed. */
@@ -165,6 +173,8 @@ export default function Dashboard({ profile }) {
     ["interviewing", "assessment"].includes(app.status),
   ).length : null;
 
+  const ringShown = useCountUp(loading ? null : profileStrength, { duration: 1300 }) ?? 0;
+
   const stats = [
     {
       t: "Job Matches",
@@ -285,7 +295,7 @@ export default function Dashboard({ profile }) {
                 position: "absolute",
                 inset: 0,
                 borderRadius: "50%",
-                background: `conic-gradient(${D.brand} ${(loading ? 0 : profileStrength * 3.6).toFixed(1)}deg, ${D.track} 0)`,
+                background: `conic-gradient(${D.brand} ${(loading ? 0 : ringShown * 3.6).toFixed(1)}deg, ${D.track} 0)`,
               }}
             />
             <div
@@ -303,7 +313,7 @@ export default function Dashboard({ profile }) {
                 color: D.ink,
               }}
             >
-              {loading ? "--" : `${profileStrength}%`}
+              {loading ? "--" : `${ringShown}%`}
             </div>
           </div>
           <div>
@@ -413,7 +423,7 @@ export default function Dashboard({ profile }) {
                 lineHeight: 1,
               }}
             >
-              {s.v}
+              <CountUp value={s.v} />
             </div>
             <div style={{ fontSize: 12.5, color: D.muted, marginTop: 10 }}>
               {s.d}

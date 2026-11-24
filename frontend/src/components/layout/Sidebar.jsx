@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { NAV } from "../../data/nav";
 import HelpPanel from "./HelpPanel";
@@ -42,6 +42,22 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
   const location = useLocation();
 
   const [helpOpen, setHelpOpen] = useState(false);
+  // One marker for the current page that glides between items.
+  const navRef = useRef(null);
+  const [marker, setMarker] = useState(null);
+  const [markerReady, setMarkerReady] = useState(false);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const btn = nav?.querySelector('[data-active-nav="1"]');
+    if (!btn) return setMarker(null);
+    setMarker({ top: btn.offsetTop + (btn.offsetHeight - 18) / 2, h: 18 });
+  }, [location.pathname]);
+  // Appear in place on first paint; glide only on later page changes.
+  useEffect(() => {
+    if (!marker || markerReady) return undefined;
+    const id = requestAnimationFrame(() => setMarkerReady(true));
+    return () => cancelAnimationFrame(id);
+  }, [marker, markerReady]);
 
   const initials =
     profile?.full_name
@@ -130,6 +146,7 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
         </button>
 
         <nav
+          ref={navRef}
           className="scroll"
           style={{
             position: "relative",
@@ -152,6 +169,12 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
             Workspace
           </div>
 
+          <span
+            aria-hidden="true"
+            className="nav-marker"
+            data-ready={markerReady}
+            style={{ top: 0, height: marker?.h || 0, opacity: marker ? 1 : 0, transform: `translateY(${marker?.top || 0}px)` }}
+          />
           {NAV.map((n) => {
             const active = location.pathname === `/${n.id}`;
             const count = counts[n.id];
@@ -187,8 +210,7 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
                     height: 16,
                     borderRadius: 2,
                     flexShrink: 0,
-                    background: active ? C.brand : "transparent",
-                    transition: "background .2s",
+                    background: "transparent",
                   }}
                 />
                 <span style={{ flex: 1, textAlign: "left" }}>{n.label}</span>

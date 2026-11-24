@@ -37,6 +37,16 @@ export function applyTheme(pref = getPreference()) {
 
 export function setPreference(pref) {
   try { localStorage.setItem(KEY, pref); } catch { /* ignore */ }
+  // Cross-fade the page into the new theme where the browser supports it
+  // (View Transitions); elsewhere, and for reduced motion, switch at once.
+  const willChange = resolveTheme(pref) !== (document.documentElement.classList.contains("dark") ? "dark" : "light");
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (willChange && !reduce && typeof document.startViewTransition === "function") {
+    // Read the preference when the swap runs, not now: a quick second click
+    // (dark, then light) must win even if this transition finishes later.
+    document.startViewTransition(() => applyTheme(getPreference()));
+    return resolveTheme(pref);
+  }
   return applyTheme(pref);
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Menu, X, MessageSquare } from "lucide-react";
 import { PRICING_CARDS } from "../../utils/plan";
 import { COMMUNITY_WHATSAPP_URL, CONTACT_EMAIL, PHONE, PHONE_HREF, LOCATIONS, SOCIAL_LINKS } from "../../data/site";
+import { useCountUp, useInView } from "../../hooks/useCountUp";
 import "./landing.css";
 
 /* The home page. Written to read like a person made it: plain words about
@@ -39,6 +40,38 @@ function useReveal() {
     return () => io.disconnect();
   }, []);
   return ref;
+}
+
+function Count({ to, suffix = "", start = true, duration }) {
+  const v = useCountUp(to, { start, duration });
+  return <>{(v ?? 0).toLocaleString("en-US")}{suffix}</>;
+}
+
+// Gentle depth on wide screens: the shortlist and the note drift at
+// different speeds as the page scrolls.
+function useParallax() {
+  const sheet = useRef(null);
+  const note = useRef(null);
+  useEffect(() => {
+    const wide = window.matchMedia?.("(min-width: 1024px)");
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!wide?.matches || reduce?.matches) return undefined;
+    let raf = 0;
+    const on = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const y = Math.min(window.scrollY, 900);
+        if (sheet.current) sheet.current.style.transform = `translate3d(0, ${(-y * 0.05).toFixed(1)}px, 0)`;
+        if (note.current) note.current.style.transform = `translate3d(0, ${(-y * 0.11).toFixed(1)}px, 0)`;
+      });
+    };
+    window.addEventListener("scroll", on, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", on);
+    };
+  }, []);
+  return { sheet, note };
 }
 
 function scrollToId(e, id, close) {
@@ -123,26 +156,28 @@ const SHORTLIST = [
 ];
 
 function Hero({ enter }) {
+  const { sheet, note } = useParallax();
   return (
     <section id="top" className="lp-wrap" style={{ paddingTop: "clamp(40px, 7vw, 96px)", paddingBottom: "clamp(56px, 8vw, 112px)" }}>
       <div className="grid gap-14 lg:gap-16 items-center lg:grid-cols-[1.08fr_.92fr]">
         <div>
-          <p className="lp-eyebrow">AIFAGen Labs · Hyderabad &amp; New Jersey</p>
+          <p className="lp-eyebrow lp-rise">AIFAGen Labs · Hyderabad &amp; New Jersey</p>
           <h1 className="lp-h1" style={{ margin: "22px 0 0" }}>
-            A job search team,
-            <br />
-            <span className="lp-em">not another</span> job board.
+            <span className="lp-line"><span style={{ animationDelay: "80ms" }}>A job search team,</span></span>
+            <span className="lp-line">
+              <span style={{ animationDelay: "210ms" }}><span className="lp-em">not another</span> job board.</span>
+            </span>
           </h1>
-          <p className="lp-lede" style={{ margin: "26px 0 0", maxWidth: 560 }}>
+          <p className="lp-lede lp-rise" style={{ margin: "26px 0 0", maxWidth: 560, animationDelay: "420ms" }}>
             Upload your resume and we match it against tens of thousands of live openings, pulled straight from
             company career pages. On our marketing programs, a dedicated manager also applies for you, reaches out
             to recruiters and gets you ready for interviews.
           </p>
-          <div className="flex flex-wrap items-center gap-3" style={{ marginTop: 34 }}>
-            <button onClick={enter} className="lp-btn lp-btn-ink">Start your 7-day free trial</button>
+          <div className="flex flex-wrap items-center gap-3 lp-rise" style={{ marginTop: 34, animationDelay: "560ms" }}>
+            <button onClick={enter} className="lp-btn lp-btn-ink">Start your 7-day free trial <span className="lp-arrow" aria-hidden="true">→</span></button>
             <a href="#plans" onClick={(e) => scrollToId(e, "plans")} className="lp-btn lp-btn-line">See plans &amp; prices</a>
           </div>
-          <ul className="flex flex-col sm:flex-row sm:flex-wrap gap-x-5 gap-y-1.5" style={{ margin: "26px 0 0", padding: 0, listStyle: "none", fontSize: 14, color: "var(--lp-ink-3)" }}>
+          <ul className="flex flex-col sm:flex-row sm:flex-wrap gap-x-5 gap-y-1.5 lp-rise" style={{ animationDelay: "680ms", margin: "26px 0 0", padding: 0, listStyle: "none", fontSize: 14, color: "var(--lp-ink-3)" }}>
             <li>Pay once — nothing renews</li>
             <li aria-hidden="true" className="hidden sm:block">·</li>
             <li>US roles, 30 career areas</li>
@@ -153,7 +188,8 @@ function Hero({ enter }) {
 
         {/* An example shortlist, drawn like a printed sheet with a sticky note. */}
         <figure className="relative" style={{ margin: 0, paddingRight: 8, paddingBottom: 8 }}>
-          <div className="lp-sheet" style={{ padding: "22px 22px 8px" }}>
+          <div ref={sheet} style={{ willChange: "transform" }}>
+          <div className="lp-sheet lp-sheet-in" style={{ padding: "22px 22px 8px" }}>
             <div className="flex items-baseline justify-between gap-3" style={{ paddingBottom: 14, borderBottom: "1px solid var(--lp-rule)" }}>
               <div>
                 <div className="lp-serif" style={{ fontSize: 21, fontWeight: 560 }}>Your shortlist</div>
@@ -165,7 +201,7 @@ function Hero({ enter }) {
             </div>
             <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
               {SHORTLIST.map((j, i) => (
-                <li key={j.role} className="grid grid-cols-[auto_1fr_auto] gap-x-4" style={{ padding: "16px 0", borderBottom: i < SHORTLIST.length - 1 ? "1px dashed var(--lp-rule)" : "none" }}>
+                <li key={j.role} className="grid grid-cols-[auto_1fr_auto] gap-x-4 lp-row" style={{ animationDelay: `${700 + i * 140}ms`, padding: "16px 0", borderBottom: i < SHORTLIST.length - 1 ? "1px dashed var(--lp-rule)" : "none" }}>
                   <span className="lp-num" style={{ fontSize: 20, lineHeight: 1.2 }}>{i + 1}.</span>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 15.5, fontWeight: 650 }}>{j.role}</div>
@@ -173,19 +209,22 @@ function Hero({ enter }) {
                     <div style={{ fontSize: 13, color: "var(--lp-ink-2)", marginTop: 8, lineHeight: 1.5 }}>{j.why}</div>
                   </div>
                   <div className="text-right">
-                    <div className="lp-serif" style={{ fontSize: 26, fontWeight: 560, lineHeight: 1 }}>{j.fit}</div>
+                    <div className="lp-serif" style={{ fontSize: 26, fontWeight: 560, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}><Count to={j.fit} duration={1400 + i * 200} /></div>
                     <div style={{ fontSize: 11.5, color: "var(--lp-ink-3)", marginTop: 3 }}>fit</div>
                   </div>
                 </li>
               ))}
             </ol>
           </div>
+          </div>
+          <div ref={note} className="hidden sm:block" style={{ position: "absolute", left: -26, bottom: -30, width: 196, willChange: "transform" }}>
           <div
-            className="lp-note hidden sm:block"
-            style={{ position: "absolute", left: -26, bottom: -30, width: 196, padding: "14px 16px", fontSize: 13.5, lineHeight: 1.45 }}
+            className="lp-note lp-note-in"
+            style={{ padding: "14px 16px", fontSize: 13.5, lineHeight: 1.45 }}
           >
             <strong style={{ display: "block", marginBottom: 3 }}>From your manager</strong>
             Applied to all three, plus 49 more. Recruiter at #2 replied — call Thursday.
+          </div>
           </div>
           <figcaption style={{ fontSize: 12, color: "var(--lp-ink-3)", marginTop: 44, textAlign: "right" }}>
             An example. Your shortlist depends on your resume.
@@ -200,11 +239,13 @@ function Hero({ enter }) {
 const SOURCES = ["Greenhouse", "Lever", "Ashby", "Workday", "SmartRecruiters", "Rippling", "Oracle", "Jobvertise", "and 30+ more"];
 
 function Sources() {
+  const ref = useRef(null);
+  const seen = useInView(ref, 0.4);
   return (
     <section style={{ borderTop: "1px solid var(--lp-rule)", borderBottom: "1px solid var(--lp-rule)", background: "var(--lp-paper-2)" }}>
       <div className="lp-wrap grid gap-6 md:grid-cols-[minmax(0,320px)_1fr] md:items-center" style={{ paddingTop: 30, paddingBottom: 30 }}>
         <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "var(--lp-ink-2)" }}>
-          <strong style={{ color: "var(--lp-ink)" }}>40,000+ live openings</strong>, read from company career pages and refreshed through the day.
+          <strong ref={ref} style={{ color: "var(--lp-ink)", fontVariantNumeric: "tabular-nums" }}><Count to={40000} suffix="+" start={seen} duration={1600} /> live openings</strong>, read from company career pages and refreshed through the day.
         </p>
         <ul className="flex flex-wrap gap-x-6 gap-y-2" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {SOURCES.map((s) => (
@@ -227,6 +268,18 @@ const STEPS = [
 ];
 
 function HowItWorks() {
+  const list = useRef(null);
+  const [current, setCurrent] = useState(0);
+  useEffect(() => {
+    const items = list.current ? [...list.current.querySelectorAll(".lp-step")] : [];
+    if (!items.length || !("IntersectionObserver" in window)) return undefined;
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => e.isIntersecting && setCurrent(Number(e.target.dataset.i))),
+      { rootMargin: "-45% 0px -45% 0px" },
+    );
+    items.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
   return (
     <section id="how" className="lp-wrap" style={{ paddingTop: "clamp(64px, 9vw, 120px)", paddingBottom: "clamp(56px, 8vw, 104px)" }}>
       <div className="grid gap-10 lg:grid-cols-[.8fr_1.2fr]">
@@ -240,9 +293,9 @@ function HowItWorks() {
             you honestly what to fix.
           </p>
         </div>
-        <ol className="grid gap-0" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        <ol ref={list} className="grid gap-0" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {STEPS.map(([t, d], i) => (
-            <li key={t} className="lp-reveal grid grid-cols-[64px_1fr] gap-4" style={{ padding: "24px 0", borderTop: "1px solid var(--lp-rule)", transitionDelay: `${i * 60}ms` }}>
+            <li key={t} data-i={i} className={`lp-reveal lp-step grid grid-cols-[64px_1fr] gap-4 ${current === i ? "is-current" : ""}`} style={{ padding: "24px 0", borderTop: "1px solid var(--lp-rule)", transitionDelay: `${i * 60}ms` }}>
               <span className="lp-num" style={{ fontSize: 34, lineHeight: 1 }}>{String(i + 1).padStart(2, "0")}</span>
               <div>
                 <h3 className="lp-h3" style={{ margin: 0, fontSize: 22 }}>{t}</h3>
@@ -373,6 +426,7 @@ const FAQS = [
 ];
 
 function FAQ() {
+  const [open, setOpen] = useState(0);
   return (
     <section id="faq" className="lp-wrap" style={{ paddingTop: "clamp(48px, 7vw, 88px)", paddingBottom: "clamp(64px, 9vw, 112px)" }}>
       <div className="grid gap-10 lg:grid-cols-[.8fr_1.2fr]">
@@ -383,16 +437,30 @@ function FAQ() {
             Something else? <a className="lp-link" href={WHATSAPP_CONNECT} target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>.
           </p>
         </div>
-        <div className="lp-faq">
-          {FAQS.map(([q, a], i) => (
-            <details key={q} className="lp-reveal" open={i === 0} style={{ borderTop: "1px solid var(--lp-rule)", ...(i === FAQS.length - 1 ? { borderBottom: "1px solid var(--lp-rule)" } : {}) }}>
-              <summary className="flex items-center gap-4" style={{ padding: "22px 0" }}>
-                <span className="lp-serif" style={{ flex: 1, fontSize: 20, fontWeight: 560 }}>{q}</span>
-                <span className="lp-faq-plus" aria-hidden="true" style={{ fontSize: 24, lineHeight: 1, color: "var(--lp-accent-ink)" }}>+</span>
-              </summary>
-              <p className="lp-body" style={{ margin: 0, padding: "0 40px 24px 0" }}>{a}</p>
-            </details>
-          ))}
+        <div>
+          {FAQS.map(([q, a], i) => {
+            const isOpen = open === i;
+            return (
+              <div key={q} className="lp-reveal" style={{ borderTop: "1px solid var(--lp-rule)", ...(i === FAQS.length - 1 ? { borderBottom: "1px solid var(--lp-rule)" } : {}) }}>
+                <button
+                  type="button"
+                  onClick={() => setOpen(isOpen ? -1 : i)}
+                  aria-expanded={isOpen}
+                  aria-controls={`faq-${i}`}
+                  className="flex items-center gap-4 w-full text-left"
+                  style={{ padding: "22px 0", background: "transparent", border: 0, cursor: "pointer", color: "var(--lp-ink)" }}
+                >
+                  <span className="lp-serif" style={{ flex: 1, fontSize: 20, fontWeight: 560 }}>{q}</span>
+                  <span className="lp-plus" aria-hidden="true" style={{ fontSize: 24, lineHeight: 1, color: "var(--lp-accent-ink)" }}>+</span>
+                </button>
+                <div id={`faq-${i}`} className="lp-acc" data-open={isOpen} role="region">
+                  <div>
+                    <p className="lp-body" style={{ margin: 0, padding: "0 40px 24px 0" }}>{a}</p>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -409,7 +477,7 @@ function Closing({ enter }) {
             Your next role is out there. <span style={{ fontStyle: "italic", fontWeight: 400, opacity: 0.8 }}>Let's go find it.</span>
           </h2>
           <div className="flex flex-wrap gap-3" style={{ marginTop: 32 }}>
-            <button onClick={enter} className="lp-btn" style={{ background: "var(--lp-on-band)", color: "var(--lp-band)" }}>Start your free trial</button>
+            <button onClick={enter} className="lp-btn" style={{ background: "var(--lp-on-band)", color: "var(--lp-band)" }}>Start your free trial <span className="lp-arrow" aria-hidden="true">→</span></button>
             <a href={WHATSAPP_CONNECT} target="_blank" rel="noopener noreferrer" className="lp-btn" style={{ border: "1px solid color-mix(in srgb, var(--lp-on-band) 35%, transparent)", color: "var(--lp-on-band)" }}>
               Talk to us first
             </a>

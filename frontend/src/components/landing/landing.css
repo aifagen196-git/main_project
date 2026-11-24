@@ -106,10 +106,6 @@ html.dark .lp-note { background: #E8CF7E; }
 
 .lp-num { font-family: var(--lp-serif); font-weight: 400; font-style: italic; color: var(--lp-accent-ink); }
 
-.lp-faq summary { list-style: none; cursor: pointer; }
-.lp-faq summary::-webkit-details-marker { display: none; }
-.lp-faq details[open] .lp-faq-plus { transform: rotate(45deg); }
-.lp-faq-plus { transition: transform .2s ease; }
 
 .lp-plan-popular { background: var(--lp-band); color: var(--lp-on-band); border-color: var(--lp-band); }
 .lp-plan-popular .lp-plan-muted { color: color-mix(in srgb, var(--lp-on-band) 70%, transparent); }
