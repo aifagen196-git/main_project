@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Globe,
   MapPin,
@@ -8,28 +8,52 @@ import {
 } from "lucide-react";
 import SiteHeader from "./SiteHeader";
 import SiteFooter from "./SiteFooter";
-import { PHONE } from "../../data/site";
+import { CONTACT_EMAIL, PHONE } from "../../data/site";
 
 const OFFICES = [
   [
     "Hyderabad",
     "India \u2022 Headquarters",
-    "Info@aifagenlabs.com",
+    "info@aifagenlabs.com",
     // No separate India line \u2014 the US number below is the only published one.
     "",
   ],
   [
     "New Jersey",
     "USA \u2022 North America",
-    "Hr@aifagenlabs.com",
+    "hr@aifagenlabs.com",
     PHONE,
   ],
 ];
 
+const INPUT =
+  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 outline-none focus:border-brand transition";
+
+// There is no contact API yet, so the form opens the visitor's own email app
+// with the message filled in, addressed to CONTACT_EMAIL.
+export function mailtoHref(subject, body) {
+  return `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export default function Contact({ home, enter, go }) {
+  const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" });
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  const submit = (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()]));
+    if (!f.name || !f.email || !f.subject || !f.message) return setError("Please fill in every field.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return setError("Please enter a valid email address.");
+    setError("");
+    window.location.href = mailtoHref(f.subject, `${f.message}\n\n— ${f.name} (${f.email})`);
+    setSent(true);
+  };
 
   return (
     <div className="font-body text-slate-800 bg-white">
@@ -137,54 +161,83 @@ export default function Contact({ home, enter, go }) {
             Send us a message
           </h2>
 
-          <div className="mt-8 space-y-6">
+          <form onSubmit={submit} noValidate className="mt-8 space-y-6">
             <div>
-              <label className="font-semibold text-slate-900 text-sm">
+              <label className="font-semibold text-slate-900 text-sm" htmlFor="ct-name">
                 Your Name <span className="text-rose-500">*</span>
               </label>
               <input
+                id="ct-name"
                 type="text"
                 placeholder="John Doe"
-                className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 outline-none focus:border-brand transition"
+                autoComplete="name"
+                maxLength={120}
+                value={form.name}
+                onChange={set("name")}
+                className={INPUT}
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-900 text-sm">
+              <label className="font-semibold text-slate-900 text-sm" htmlFor="ct-email">
                 Email Address <span className="text-rose-500">*</span>
               </label>
               <input
+                id="ct-email"
                 type="email"
                 placeholder="john@example.com"
-                className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 outline-none focus:border-brand transition"
+                autoComplete="email"
+                maxLength={254}
+                value={form.email}
+                onChange={set("email")}
+                className={INPUT}
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-900 text-sm">
+              <label className="font-semibold text-slate-900 text-sm" htmlFor="ct-subject">
                 Subject <span className="text-rose-500">*</span>
               </label>
               <input
+                id="ct-subject"
                 type="text"
                 placeholder="How can we help?"
-                className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 outline-none focus:border-brand transition"
+                maxLength={150}
+                value={form.subject}
+                onChange={set("subject")}
+                className={INPUT}
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-900 text-sm">
+              <label className="font-semibold text-slate-900 text-sm" htmlFor="ct-message">
                 Message <span className="text-rose-500">*</span>
               </label>
               <textarea
+                id="ct-message"
                 rows={5}
                 placeholder="Tell us about your inquiry..."
-                className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 outline-none focus:border-brand transition resize-none"
+                maxLength={3000}
+                value={form.message}
+                onChange={set("message")}
+                className={INPUT + " resize-none"}
               />
             </div>
+            {error && (
+              <p role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+                {error}
+              </p>
+            )}
+            {sent && !error && (
+              <p className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800">
+                Your email app should have opened with your message. If it didn't, write to{" "}
+                <a className="font-semibold underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+              </p>
+            )}
             <button
-              onClick={(e) => e.preventDefault()}
+              type="submit"
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-base font-semibold text-white btn-brand transition shadow-sm"
             >
               Send Message <ArrowRight size={18} />
             </button>
-          </div>
+          </form>
         </div>
       </section>
 

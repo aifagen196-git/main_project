@@ -225,7 +225,7 @@ async function judge(candidate, job, baseline) {
     const res = await completeJson(
       buildJudgePrompt(candidate, job, baseline),
       JUDGE_SYSTEM,
-      700,
+      900,
       JUDGE_MODEL,
     );
     if (res && typeof res === "object" && typeof res.score === "number")

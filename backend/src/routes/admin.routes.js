@@ -10,6 +10,7 @@ import { createClient } from "@supabase/supabase-js";
 import { ADMIN_SECTIONS, adminCan, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
 import staffRoutes from "./adminStaff.routes.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
+import { GROQ_DEFAULT_MODEL } from "../services/ai/groq.service.js";
 import supportRoutes from "./adminSupport.routes.js";
 
 // All routes here are mounted behind requireAuth + requireAdmin in app.js.
@@ -1746,7 +1747,7 @@ router.get("/system-health", async (req, res) => {
       name: "Groq",
       ok: present(process.env.GROQ_API_KEY),
       detail: present(process.env.GROQ_API_KEY)
-        ? `model: ${process.env.GROQ_MODEL || "meta-llama/llama-4-maverick-17b-128e-instruct (default)"}`
+        ? `model: ${process.env.GROQ_MODEL || `${GROQ_DEFAULT_MODEL} (default)`}`
         : "not set",
     },
     {
