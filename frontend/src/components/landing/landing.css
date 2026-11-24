@@ -19,6 +19,7 @@
   --lp-amber: #B5701A;
   --lp-band: #17130E;
   --lp-on-band: #F6F2EA;
+  --auth-logo-filter: invert(1);
   --lp-serif: "Fraunces", "Iowan Old Style", Georgia, serif;
   background: var(--lp-paper);
   color: var(--lp-ink);
@@ -43,6 +44,7 @@ html.dark .lp {
   --lp-amber: #E3A55A;
   --lp-band: #F2ECE2;
   --lp-on-band: #17130E;
+  --auth-logo-filter: none;
 }
 
 .lp ::selection { background: var(--lp-accent-wash); color: var(--lp-ink); }
