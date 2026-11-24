@@ -13,7 +13,7 @@ import { SUPPORT_EMAIL, PHONE_HREF } from "../../data/site";
  */
 
 const H = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   ink: "var(--ink)",
   page: "var(--surface-2)",
   line: "var(--line)",
@@ -22,8 +22,8 @@ const H = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 // Answers describe how the product actually behaves today.
@@ -118,10 +118,8 @@ export default function HelpPanel({ open, onClose, profile, plan }) {
             <div
               style={{
                 fontFamily: H.mono,
-                fontSize: 9.5,
+                fontSize: 12.5,
                 fontWeight: 700,
-                letterSpacing: ".14em",
-                textTransform: "uppercase",
                 color: H.faint,
               }}
             >
@@ -233,10 +231,8 @@ export default function HelpPanel({ open, onClose, profile, plan }) {
           <div
             style={{
               fontFamily: H.mono,
-              fontSize: 9.5,
+              fontSize: 12.5,
               fontWeight: 700,
-              letterSpacing: ".14em",
-              textTransform: "uppercase",
               color: H.faint,
             }}
           >

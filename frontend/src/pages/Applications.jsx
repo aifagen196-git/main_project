@@ -16,7 +16,7 @@ import {
    state. */
 
 const A = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   clay: "#F43F5E",
   ink: "var(--ink)",
   page: "var(--surface-2)",
@@ -25,8 +25,8 @@ const A = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 const COLS = [
@@ -196,10 +196,8 @@ export default function Applications() {
 
   const fieldLabel = {
     fontFamily: A.mono,
-    fontSize: 9.5,
+    fontSize: 12.5,
     fontWeight: 700,
-    letterSpacing: ".14em",
-    textTransform: "uppercase",
     color: A.faint,
   };
 
@@ -232,10 +230,8 @@ export default function Applications() {
           <div
             style={{
               fontFamily: A.mono,
-              fontSize: 10,
+              fontSize: 12.5,
               fontWeight: 700,
-              letterSpacing: ".16em",
-              textTransform: "uppercase",
               color: A.faint,
             }}
           >
@@ -438,10 +434,8 @@ export default function Applications() {
         <div
           style={{
             fontFamily: A.mono,
-            fontSize: 10,
+            fontSize: 12.5,
             fontWeight: 700,
-            letterSpacing: ".16em",
-            textTransform: "uppercase",
             color: A.faint,
           }}
         >
@@ -528,10 +522,8 @@ export default function Applications() {
           style={{
             marginTop: 16,
             fontFamily: A.mono,
-            fontSize: 11,
+            fontSize: 12.5,
             fontWeight: 700,
-            letterSpacing: ".1em",
-            textTransform: "uppercase",
             color: A.faint,
           }}
         >

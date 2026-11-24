@@ -43,7 +43,7 @@ export default class PageErrorBoundary extends Component {
           type="button"
           onClick={() => window.location.reload()}
           style={{
-            background: "#6D4AFF",
+            background: "var(--brand)",
             border: "none",
             borderRadius: 12,
             padding: "12px 22px",

@@ -22,7 +22,7 @@ export default {
         },
       },
       fontFamily: {
-        display: ['Bricolage Grotesque', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['Fraunces', 'Iowan Old Style', 'Georgia', 'serif'],
         sans: ['Plus Jakarta Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ["'JetBrains Mono'", 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },

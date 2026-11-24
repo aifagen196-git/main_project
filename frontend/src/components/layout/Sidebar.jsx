@@ -19,15 +19,12 @@ import HelpPanel from "./HelpPanel";
    data/nav.js). The plan summary that used to sit above this button
    is also gone; it doesn't need to be visible on every single screen.
 
-   Light theme with real color (2026-08-27): a dark sidebar was tried and
-   rejected — went back to a light surface, but kept the vivid purple-
-   gradient accents (top bar, logo chip, active pill, avatar) that weren't
-   the problem. A flat solid-ink active state read as "plain"; a gradient
-   pill with a glow reads as designed without going dark. */
+   2026-11-25: matches the home page — flat paper, serif wordmark, ink text.
+   The gradient pills, glow and tricolour bar read as a generic template;
+   the active item is now a soft tint with a small accent marker. */
 
 const C = {
-  brand: "#6D4AFF",
-  brandLight: "#8F79FF",
+  brand: "var(--brand)",
   ink: "var(--ink)",
   page: "var(--surface-2)",
   line: "var(--line)",
@@ -36,8 +33,8 @@ const C = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {} }) {
@@ -78,7 +75,7 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
           overflow: "hidden",
           width: 270,
           flexShrink: 0,
-          background: "linear-gradient(180deg,var(--sidebar-a) 0%,var(--sidebar-b) 100%)",
+          background: "var(--sidebar-a)",
           borderRight: `1px solid ${C.line}`,
           display: "flex",
           flexDirection: "column",
@@ -86,21 +83,6 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
           height: "100vh",
         }}
       >
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: "-25%",
-            left: "-20%",
-            width: "140%",
-            height: "30%",
-            background: "radial-gradient(ellipse at center,rgba(109,74,255,.14),transparent 65%)",
-            filter: "blur(16px)",
-            pointerEvents: "none",
-          }}
-        />
-
-        <div style={{ position: "relative", height: 3, background: `linear-gradient(90deg,${C.brand},${C.brandLight},#F59E0B)`, flexShrink: 0 }} />
         <button
           onClick={exit}
           style={{
@@ -124,24 +106,22 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
               justifyContent: "center",
               width: 38,
               height: 38,
-              borderRadius: 11,
-              background: `linear-gradient(135deg,${C.brand},${C.brandLight})`,
-              boxShadow: "0 8px 18px -8px rgba(109,74,255,.55)",
               flexShrink: 0,
             }}
           >
             <img
               src="/logo.png"
               alt="AIFAGen"
-              style={{ height: 22, width: 22, objectFit: "contain", filter: "invert(1)" }}
+              className="app-logo"
+              style={{ height: 30, width: 30, objectFit: "contain" }}
             />
           </div>
           <span
             style={{
               fontFamily: C.display,
-              fontSize: 21,
-              fontWeight: 700,
-              letterSpacing: "-.03em",
+              fontSize: 23,
+              fontWeight: 650,
+              letterSpacing: "-.02em",
               color: C.ink,
             }}
           >
@@ -163,13 +143,10 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
         >
           <div
             style={{
-              fontFamily: C.mono,
-              fontSize: 9.5,
-              fontWeight: 700,
-              letterSpacing: ".16em",
-              textTransform: "uppercase",
+              fontSize: 12.5,
+              fontWeight: 600,
               color: C.faint,
-              padding: "0 10px 10px",
+              padding: "0 14px 8px",
             }}
           >
             Workspace
@@ -194,37 +171,33 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
                   alignItems: "center",
                   gap: 12,
                   width: "100%",
-                  padding: "11px 16px",
+                  padding: "10px 14px",
                   border: "none",
-                  borderRadius: 999,
-                  background: active
-                    ? `linear-gradient(135deg,${C.brand},${C.brandLight})`
-                    : "transparent",
-                  color: active ? "#fff" : C.body,
-                  fontSize: 14,
-                  fontWeight: active ? 700 : 600,
+                  borderRadius: 10,
+                  background: active ? "var(--surface-3)" : "transparent",
+                  color: active ? C.ink : C.body,
+                  fontSize: 14.5,
+                  fontWeight: active ? 650 : 550,
                   cursor: "pointer",
-                  boxShadow: active ? "0 10px 22px -10px rgba(109,74,255,.55)" : "none",
                 }}
               >
                 <span
                   style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: "50%",
+                    width: 3,
+                    height: 16,
+                    borderRadius: 2,
                     flexShrink: 0,
-                    background: active ? "#fff" : C.lineMid,
-                    boxShadow: active ? "0 0 8px #fff" : "none",
+                    background: active ? C.brand : "transparent",
                     transition: "background .2s",
                   }}
                 />
                 <span style={{ flex: 1, textAlign: "left" }}>{n.label}</span>
                 <span
                   style={{
-                    fontFamily: C.mono,
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    color: active ? "rgba(255,255,255,.85)" : C.faint,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    fontVariantNumeric: "tabular-nums",
+                    color: C.faint,
                   }}
                 >
                   {count == null || count === 0 ? "" : count}
@@ -249,24 +222,17 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
               alignItems: "center",
               gap: 12,
               width: "100%",
-              padding: "11px 16px",
+              padding: "10px 14px",
               background: "transparent",
               border: "none",
-              borderRadius: 999,
-              fontSize: 14,
-              fontWeight: 600,
+              borderRadius: 10,
+              fontSize: 14.5,
+              fontWeight: 550,
               color: C.muted,
               cursor: "pointer",
             }}
           >
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: "50%",
-                background: C.lineMid,
-              }}
-            />
+            <span style={{ width: 3, height: 16, flexShrink: 0 }} />
             <span style={{ flex: 1, textAlign: "left" }}>Help &amp; Support</span>
           </button>
         </nav>
@@ -300,11 +266,8 @@ export default function Sidebar({ open, setOpen, exit, plan, profile, counts = {
               style={{
                 width: 34,
                 height: 34,
-                borderRadius: 10,
-                background: profile?.avatar_url
-                  ? C.page
-                  : `linear-gradient(135deg,${C.brand},${C.brandLight})`,
-                boxShadow: profile?.avatar_url ? "none" : "0 6px 14px -6px rgba(109,74,255,.6)",
+                borderRadius: "50%",
+                background: profile?.avatar_url ? C.page : "var(--inverse)",
                 color: "var(--on-inverse)",
                 display: "flex",
                 alignItems: "center",

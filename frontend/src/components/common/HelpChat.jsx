@@ -9,7 +9,7 @@ import { apiRequest, apiUpload } from "../../services/api";
 
 const OPEN_POLL_MS = 4000;
 const CLOSED_POLL_MS = 60000;
-const BRAND = "#6D4AFF";
+const BRAND = "var(--brand)";
 const FILE_TYPES = ".png,.jpg,.jpeg,.gif,.webp,.heic,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.rtf,.odt";
 
 const fmtTime = (iso) => {
@@ -174,7 +174,7 @@ export default function HelpChat({ profile }) {
           style={{
             position: "fixed", right: 20, bottom: 20, zIndex: 70, height: 52, padding: "0 18px 0 15px", borderRadius: 999,
             border: "none", background: BRAND, color: "#fff", display: "inline-flex", alignItems: "center", gap: 8,
-            fontWeight: 700, fontSize: 14, cursor: "pointer", boxShadow: "0 14px 30px -12px rgba(109,74,255,.7)",
+            fontWeight: 700, fontSize: 14, cursor: "pointer", boxShadow: "0 10px 24px -12px rgba(23,19,14,.45)",
           }}
         >
           <MessageCircle size={20} />

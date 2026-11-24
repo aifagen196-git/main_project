@@ -18,8 +18,8 @@ const S = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 export default function SavedJobs({ saved, toggle }) {
@@ -55,10 +55,8 @@ export default function SavedJobs({ saved, toggle }) {
         <div
           style={{
             fontFamily: S.mono,
-            fontSize: 10,
+            fontSize: 12.5,
             fontWeight: 700,
-            letterSpacing: ".16em",
-            textTransform: "uppercase",
             color: S.faint,
           }}
         >

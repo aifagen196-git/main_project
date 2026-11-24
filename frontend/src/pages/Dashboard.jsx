@@ -13,7 +13,7 @@ import { formatCompany } from "../utils/jobDisplay";
    is the app's own live account data — only the rendering changed. */
 
 const D = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   ochre: "#F59E0B",
   clay: "#F43F5E",
   track: "var(--surface-3)",
@@ -24,8 +24,8 @@ const D = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 function matchBand(score) {
@@ -241,10 +241,8 @@ export default function Dashboard({ profile }) {
           <div
             style={{
               fontFamily: D.mono,
-              fontSize: 10,
+              fontSize: 12.5,
               fontWeight: 700,
-              letterSpacing: ".16em",
-              textTransform: "uppercase",
               color: D.faint,
             }}
           >
@@ -375,7 +373,7 @@ export default function Dashboard({ profile }) {
             style={{
               position: "relative",
               overflow: "hidden",
-              background: `radial-gradient(ellipse at top right,${s.color}12,transparent 60%),var(--surface)`,
+              background: "var(--surface)",
               border: `1px solid ${D.line}`,
               borderRadius: 18,
               padding: 20,
@@ -383,17 +381,6 @@ export default function Dashboard({ profile }) {
               animation: `riseIn .55s cubic-bezier(.2,.7,.2,1) ${i * 55}ms both`,
             }}
           >
-            <div
-              aria-hidden="true"
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                height: 3,
-                background: s.color,
-              }}
-            />
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span
                 style={{
@@ -401,17 +388,14 @@ export default function Dashboard({ profile }) {
                   height: 8,
                   borderRadius: "50%",
                   background: s.color,
-                  boxShadow: `0 0 8px ${s.color}`,
                   flexShrink: 0,
                 }}
               />
               <span
                 style={{
                   fontFamily: D.mono,
-                  fontSize: 9.5,
+                  fontSize: 12.5,
                   fontWeight: 700,
-                  letterSpacing: ".14em",
-                  textTransform: "uppercase",
                   color: D.faint,
                 }}
               >
@@ -592,10 +576,8 @@ export default function Dashboard({ profile }) {
                       <div
                         style={{
                           fontFamily: D.mono,
-                          fontSize: 9.5,
+                          fontSize: 12.5,
                           fontWeight: 700,
-                          letterSpacing: ".1em",
-                          textTransform: "uppercase",
                           color: D.faint,
                           marginTop: 2,
                         }}
@@ -631,15 +613,13 @@ export default function Dashboard({ profile }) {
               <div
                 style={{
                   display: "inline-block",
-                  background: `${s.color}1F`,
+                  background: `color-mix(in srgb, ${s.color} 14%, transparent)`,
                   color: s.color,
                   borderRadius: 8,
                   padding: "5px 10px",
                   fontFamily: D.mono,
-                  fontSize: 9.5,
+                  fontSize: 12.5,
                   fontWeight: 700,
-                  letterSpacing: ".12em",
-                  textTransform: "uppercase",
                 }}
               >
                 {s.tag}

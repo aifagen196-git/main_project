@@ -13,7 +13,7 @@ const SEARCH_LIMIT = 100;
    filtering, search and taxonomy logic below is unchanged. */
 
 const M = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   clay: "#F43F5E",
   track: "var(--surface-3)",
   ink: "var(--ink)",
@@ -24,8 +24,8 @@ const M = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 const pagerStyle = (disabled) => ({
@@ -80,10 +80,8 @@ function FilterDropdown({ group, open, setOpen }) {
         style={{
           display: "block",
           fontFamily: M.mono,
-          fontSize: 9.5,
+          fontSize: 12.5,
           fontWeight: 700,
-          letterSpacing: ".14em",
-          textTransform: "uppercase",
           color: M.faint,
         }}
       >
@@ -464,10 +462,8 @@ export default function JobMatches({ saved, toggle }) {
         <div
           style={{
             fontFamily: M.mono,
-            fontSize: 10,
+            fontSize: 12.5,
             fontWeight: 700,
-            letterSpacing: ".16em",
-            textTransform: "uppercase",
             color: M.faint,
           }}
         >
@@ -809,10 +805,8 @@ export default function JobMatches({ saved, toggle }) {
                         <span
                           style={{
                             fontFamily: M.mono,
-                            fontSize: 9,
+                            fontSize: 12.5,
                             fontWeight: 700,
-                            letterSpacing: ".12em",
-                            textTransform: "uppercase",
                             background: "var(--inverse)",
                             color: "var(--on-inverse)",
                             borderRadius: 6,
@@ -826,10 +820,8 @@ export default function JobMatches({ saved, toggle }) {
                         <span
                           style={{
                             fontFamily: M.mono,
-                            fontSize: 9,
+                            fontSize: 12.5,
                             fontWeight: 700,
-                            letterSpacing: ".12em",
-                            textTransform: "uppercase",
                             background: "var(--rose-wash)",
                             color: M.clay,
                             borderRadius: 6,
@@ -846,10 +838,8 @@ export default function JobMatches({ saved, toggle }) {
                         <span
                           title={j.gate_reason || "Outside your usual match criteria"}
                           style={{
-                            fontSize: 9,
+                            fontSize: 12.5,
                             fontWeight: 700,
-                            letterSpacing: ".1em",
-                            textTransform: "uppercase",
                             background: "var(--amber-wash)",
                             color: "var(--amber-ink)",
                             border: "1px solid #FED7AA",
@@ -864,10 +854,8 @@ export default function JobMatches({ saved, toggle }) {
                         <span
                           title={j.cap_reason}
                           style={{
-                            fontSize: 9,
+                            fontSize: 12.5,
                             fontWeight: 700,
-                            letterSpacing: ".1em",
-                            textTransform: "uppercase",
                             background: "var(--surface-3)",
                             color: M.muted,
                             border: `1px solid ${M.line}`,

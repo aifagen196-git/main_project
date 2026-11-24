@@ -2,7 +2,7 @@ import { useState } from "react";
 import { updatePassword, signOut } from "../services/auth";
 
 const label = {
-  fontFamily: "'JetBrains Mono',monospace",
+  fontFamily: "var(--font-mono)",
   fontSize: 10,
   fontWeight: 700,
   letterSpacing: ".14em",
@@ -68,7 +68,7 @@ export default function ResetPasswordScreen({ hasSession, onDone, onCancel }) {
       >
         <h1
           style={{
-            fontFamily: "'Bricolage Grotesque',sans-serif",
+            fontFamily: "var(--font-display)",
             fontSize: 28,
             letterSpacing: "-.03em",
             fontWeight: 700,
