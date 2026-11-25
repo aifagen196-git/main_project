@@ -11,6 +11,7 @@ import { existingAccount } from "../utils/existingAccount.js";
 import { tokenClaims } from "../utils/sessionClaims.js";
 import { clientIp, mfaAccountLimiter, passwordChangeLimiter } from "../middleware/rateLimiter.js";
 import { turnstileSiteKey } from "../utils/turnstile.js";
+import { listSessions, endSessions, deviceUserAgent } from "../services/auth/sessions.js";
 
 // Sign-in goes through the backend so the browser never loads the Supabase
 // client, URL or key — it only ever talks to this API.
@@ -25,7 +26,14 @@ const router = express.Router();
 // up for everyone). Sb-Forwarded-For passes the visitor's IP instead; Supabase
 // honours it for requests made with an sb_secret_ key once "IP address
 // forwarding" is on in the project's Auth rate-limit settings.
-const forwardedFor = (req) => ({ "Sb-Forwarded-For": clientIp(req) });
+// The User-Agent names this API plus the visitor's browser and device, so
+// each sign-in session can be shown as "Chrome on Windows" in Linked devices.
+// (Not the browser's own User-Agent: Supabase refuses a secret key on
+// requests that look like they come from a browser.)
+const forwardedFor = (req) => ({
+  "Sb-Forwarded-For": clientIp(req),
+  "User-Agent": deviceUserAgent(req.get("user-agent")),
+});
 
 function authClient(req) {
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
@@ -235,6 +243,46 @@ router.post("/password", requireAuth, passwordChangeLimiter, async (req, res) =>
   const fresh = await authClient(req).auth.signInWithPassword({ email: req.user.email, password });
   if (fresh.error) console.error("Sign-in after password change failed", fresh.error.message);
   return res.json({ success: true, session: publicSession(fresh.data?.session) });
+});
+
+// ---------------------------------------------------------------------------
+// Linked devices: see where you're signed in and sign devices out.
+// ---------------------------------------------------------------------------
+const isUuid = (v) => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
+
+// GET /sessions — your signed-in devices.
+router.get("/sessions", requireAuth, async (req, res) => {
+  try {
+    return res.json({ success: true, sessions: await listSessions(req.user.id, tokenClaims(req).session_id) });
+  } catch (e) {
+    console.error("List sessions failed", e.message);
+    return res.status(500).json({ success: false, message: "Could not load your devices." });
+  }
+});
+
+// DELETE /sessions/:id — sign one device out (your own sessions only).
+router.delete("/sessions/:id", requireAuth, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ success: false, message: "Device not found." });
+  try {
+    const ended = await endSessions(req.user.id, { only: req.params.id });
+    if (!ended) return res.status(404).json({ success: false, message: "Device not found." });
+    return res.json({ success: true, current: req.params.id === tokenClaims(req).session_id });
+  } catch (e) {
+    console.error("End session failed", e.message);
+    return res.status(500).json({ success: false, message: "Could not sign that device out." });
+  }
+});
+
+// POST /sessions/sign-out-others — every device except this one.
+router.post("/sessions/sign-out-others", requireAuth, async (req, res) => {
+  const keep = tokenClaims(req).session_id;
+  if (!isUuid(keep)) return res.status(400).json({ success: false, message: "Sign in again, then try this." });
+  try {
+    return res.json({ success: true, ended: await endSessions(req.user.id, { keep }) });
+  } catch (e) {
+    console.error("End sessions failed", e.message);
+    return res.status(500).json({ success: false, message: "Could not sign your other devices out." });
+  }
 });
 
 router.post("/logout", requireAuth, async (req, res) => {

@@ -1,10 +1,9 @@
 import express from "express";
-import multer from "multer";
-import crypto from "node:crypto";
 
 import { supabase } from "../config/supabase.js";
 import { staffDirectory, personOut } from "../services/staff/directory.js";
-import { BLOCKED_EXT, safeName } from "../services/chat/files.js";
+import { readOneFile, storeChatFile, removeChatFiles, attachmentOut, chatFileLink } from "../services/chat/files.js";
+import { sealText, openText } from "../services/chat/crypto.js";
 
 // Staff messaging (migration 0038): direct chats and groups between employees
 // and admins, with file attachments. Mounted behind requireAuth +
@@ -13,12 +12,14 @@ import { BLOCKED_EXT, safeName } from "../services/chat/files.js";
 // New messages reach open screens by polling GET /sync?after=<last id>
 // every few seconds (no websockets: works behind any proxy and moves to a
 // self-hosted server unchanged).
+//
+// Message text and files are encrypted at rest (services/chat/crypto.js):
+// sealed on the way in, opened on the way out.
 const router = express.Router();
 
 const BUCKET = "chat-files";
 const PAGE = 50;
 const MAX_BODY = 4000;
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
 const isUuid = (v) => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 const toId = (v) => (/^\d{1,18}$/.test(String(v ?? "")) ? Number(v) : 0);
@@ -30,13 +31,12 @@ const MESSAGE_FIELDS = "id, conversation_id, sender_id, body, attachment, create
 
 // The attachment as the client sees it: no storage path.
 function messageOut(m) {
-  const a = m.attachment;
   return {
     id: m.id,
     conversation_id: m.conversation_id,
     sender_id: m.sender_id,
-    body: m.deleted_at ? null : m.body,
-    attachment: a && !m.deleted_at ? { name: a.name, size: a.size, type: a.type } : null,
+    body: m.deleted_at ? null : openText(m.body, m.conversation_id),
+    attachment: attachmentOut(m),
     created_at: m.created_at,
     edited_at: m.edited_at,
     deleted: Boolean(m.deleted_at),
@@ -63,7 +63,7 @@ async function memberIds(conversationId) {
 async function postMessage(conversationId, senderId, fields) {
   const { data, error } = await supabase
     .from("chat_messages")
-    .insert({ conversation_id: conversationId, sender_id: senderId, ...fields })
+    .insert({ conversation_id: conversationId, sender_id: senderId, ...fields, body: sealText(fields.body ?? null, conversationId) })
     .select(MESSAGE_FIELDS)
     .single();
   if (error) throw new Error(error.message);
@@ -354,31 +354,19 @@ router.post("/conversations/:id/messages", async (req, res) => {
 // File rules (blocked types, safe names) are shared with support chat: services/chat/files.js.
 
 // POST /conversations/:id/files (multipart: file, body?) — a message with a file.
-router.post("/conversations/:id/files", (req, res, next) => {
-  upload.single("file")(req, res, (err) => {
-    if (err) return fail(res, 400, err.code === "LIMIT_FILE_SIZE" ? "Files can be up to 10 MB." : "Could not read the file.");
-    return next();
-  });
-}, async (req, res) => {
+router.post("/conversations/:id/files", readOneFile, async (req, res) => {
   const m = await membership(req.params.id, req.user.id);
   if (!m) return fail(res, 404, "Chat not found.");
-  const file = req.file;
-  if (!file?.size) return fail(res, 400, "Choose a file to send.");
-  const name = safeName(file.originalname);
-  if (BLOCKED_EXT.test(name)) return fail(res, 400, "That type of file can't be sent. Zip it first if you need to share it.");
-
-  const path = `${req.params.id}/${crypto.randomUUID()}`;
-  const type = /^[\w.+-]+\/[\w.+-]+$/.test(file.mimetype || "") ? file.mimetype : "application/octet-stream";
-  const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, file.buffer, { contentType: type, upsert: false });
-  if (upErr) return fail(res, 500, "Could not store the file. Please try again.");
+  const stored = await storeChatFile(req.params.id, req.file);
+  if (stored.error) return fail(res, 400, stored.error);
   try {
     const msg = await postMessage(req.params.id, req.user.id, {
       body: cleanBody(req.body?.body) || null,
-      attachment: { path, name, size: file.size, type },
+      attachment: stored.attachment,
     });
     return res.status(201).json({ success: true, message: messageOut(msg) });
   } catch (e) {
-    await supabase.storage.from(BUCKET).remove([path]).catch(() => {});
+    await removeChatFiles([stored.attachment.path]);
     return fail(res, 500, e.message);
   }
 });
@@ -390,14 +378,13 @@ async function ownMessage(req) {
   return data;
 }
 
-// GET /messages/:messageId/file — a 2-minute download link for a member.
+// GET /messages/:messageId/file — a 2-minute download link for a member
+// (served by /api/chat-files, which decrypts).
 router.get("/messages/:messageId/file", async (req, res) => {
   const msg = await ownMessage(req);
   if (!msg?.attachment?.path || msg.deleted_at) return fail(res, 404, "File not found.");
   if (!(await membership(msg.conversation_id, req.user.id))) return fail(res, 404, "File not found.");
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(msg.attachment.path, 120, { download: msg.attachment.name });
-  if (error || !data?.signedUrl) return fail(res, 500, "Could not open the file.");
-  return res.json({ success: true, url: data.signedUrl, name: msg.attachment.name });
+  return res.json({ success: true, url: chatFileLink(req, msg.id), name: attachmentOut(msg)?.name });
 });
 
 // PATCH /messages/:messageId { body } — fix your own message (within 1 hour).
@@ -409,7 +396,7 @@ router.patch("/messages/:messageId", async (req, res) => {
   if (!body && !msg.attachment) return fail(res, 400, "Type a message.");
   const { data, error } = await supabase
     .from("chat_messages")
-    .update({ body: body || null, edited_at: new Date().toISOString() })
+    .update({ body: body ? sealText(body, msg.conversation_id) : null, edited_at: new Date().toISOString() })
     .eq("id", msg.id)
     .select(MESSAGE_FIELDS)
     .single();

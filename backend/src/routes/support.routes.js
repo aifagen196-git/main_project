@@ -1,7 +1,7 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
 import { heavyRateLimiter } from "../middleware/rateLimiter.js";
-import { readOneFile, storeChatFile, removeChatFiles, chatFileLink } from "../services/chat/files.js";
+import { readOneFile, storeChatFile, removeChatFiles, chatFileLink, attachmentOut } from "../services/chat/files.js";
 import {
   supportConversation,
   ensureSupportConversation,
@@ -148,14 +148,12 @@ router.get("/messages/:id/file", async (req, res) => {
   if (!conv || !id) return fail(res, 404, "File not found.");
   const { data: msg } = await supabase
     .from("chat_messages")
-    .select("attachment, deleted_at")
+    .select("id, conversation_id, attachment, deleted_at")
     .eq("id", id)
     .eq("conversation_id", conv.id)
     .maybeSingle();
   if (!msg?.attachment?.path || msg.deleted_at) return fail(res, 404, "File not found.");
-  const url = await chatFileLink(msg.attachment);
-  if (!url) return fail(res, 500, "Could not open the file.");
-  return res.json({ success: true, url, name: msg.attachment.name });
+  return res.json({ success: true, url: chatFileLink(req, msg.id), name: attachmentOut(msg)?.name });
 });
 
 // POST /read { last_id } — the customer has seen everything up to last_id.

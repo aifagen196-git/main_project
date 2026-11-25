@@ -1,5 +1,6 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
+import { endSessions } from "../services/auth/sessions.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
 
 // Employees and day-level attendance (migration 0037). Mounted inside the
@@ -129,6 +130,13 @@ router.patch("/employees/:id", async (req, res) => {
   if (error) return res.status(500).json({ success: false, message: error.message });
 
   await audit(req, "employee.update", req.params.id, { before, after: fields });
+  // Deactivated: sign them out on every device too (requireStaff already
+  // blocks them; this also closes their sessions). Not for admin accounts,
+  // whose admin access is managed separately.
+  if (fields.status === "inactive" && before.status !== "inactive") {
+    const { data: isAdmin } = await supabase.from("admins").select("user_id").eq("user_id", req.params.id).maybeSingle();
+    if (!isAdmin) await endSessions(req.params.id).catch((e) => console.error("Sign-out on deactivate failed", e.message));
+  }
   return res.json({ success: true, employee: data });
 });
 
@@ -156,6 +164,30 @@ router.post("/employees/:id/reset-mfa", async (req, res) => {
   }
   await audit(req, "employee.reset_mfa", id, { email: emp.email, removed: factors.length });
   return res.json({ success: true, removed: factors.length });
+});
+
+// POST /employees/:id/sign-out — signs the employee out on every device
+// (lost or stolen phone or laptop). Works at once; they can sign in again
+// with their password and authenticator. Admin accounts: super admin only.
+router.post("/employees/:id/sign-out", async (req, res) => {
+  const id = req.params.id;
+  if (id === req.user.id) return res.status(400).json({ success: false, message: "Use Linked devices to sign yourself out." });
+  const [{ data: emp }, { data: targetAdmin }] = await Promise.all([
+    supabase.from("employees").select("email").eq("user_id", id).maybeSingle(),
+    supabase.from("admins").select("user_id").eq("user_id", id).maybeSingle(),
+  ]);
+  if (!emp) return res.status(404).json({ success: false, message: "Employee not found." });
+  if (targetAdmin && req.admin?.role !== "super_admin") {
+    return res.status(403).json({ success: false, message: "Only a super admin can sign an admin out." });
+  }
+  try {
+    const ended = await endSessions(id);
+    await audit(req, "employee.sign_out_everywhere", id, { email: emp.email, sessions: ended });
+    return res.json({ success: true, ended });
+  } catch (e) {
+    console.error("Sign-out everywhere failed", e.message);
+    return res.status(500).json({ success: false, message: "Could not sign them out." });
+  }
 });
 
 // POST /employees/:id/invite — send the set-password email again.

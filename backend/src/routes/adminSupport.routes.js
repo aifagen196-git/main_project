@@ -1,7 +1,7 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
 import { staffDirectory } from "../services/staff/directory.js";
-import { readOneFile, storeChatFile, removeChatFiles, chatFileLink } from "../services/chat/files.js";
+import { readOneFile, storeChatFile, removeChatFiles, chatFileLink, attachmentOut } from "../services/chat/files.js";
 import {
   supportConversationById,
   postSupportMessage,
@@ -261,9 +261,7 @@ async function supportMessage(id) {
 router.get("/messages/:id/file", async (req, res) => {
   const msg = await supportMessage(req.params.id);
   if (!msg?.attachment?.path || msg.deleted_at) return fail(res, 404, "File not found.");
-  const url = await chatFileLink(msg.attachment);
-  if (!url) return fail(res, 500, "Could not open the file.");
-  return res.json({ success: true, url, name: msg.attachment.name });
+  return res.json({ success: true, url: chatFileLink(req, msg.id), name: attachmentOut(msg)?.name });
 });
 
 // DELETE /messages/:id — hide a message (e.g. a customer pasted a card number).

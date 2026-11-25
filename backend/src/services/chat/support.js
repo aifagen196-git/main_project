@@ -1,10 +1,13 @@
 import { supabase } from "../../config/supabase.js";
 import { staffDirectory } from "../staff/directory.js";
+import { sealText, openText } from "./crypto.js";
+import { attachmentOut } from "./files.js";
 
 // Customer support chat (migration 0039): one conversation per customer with
 // the admin team, stored in the chat tables with kind = 'support'. Used by
 // routes/support.routes.js (customers) and routes/adminSupport.routes.js
-// (the admin inbox).
+// (the admin inbox). Text and files are encrypted at rest like staff chat
+// (crypto.js): sealed when written here, opened in messagesFor*().
 
 export const MAX_BODY = 4000;
 export const PAGE = 50;
@@ -64,7 +67,7 @@ export async function ensureSupportConversation(customerId) {
 export async function postSupportMessage(conv, senderId, fields, { fromCustomer }) {
   const { data, error } = await supabase
     .from("chat_messages")
-    .insert({ conversation_id: conv.id, sender_id: senderId, ...fields })
+    .insert({ conversation_id: conv.id, sender_id: senderId, ...fields, body: sealText(fields.body ?? null, conv.id) })
     .select(MESSAGE_FIELDS)
     .single();
   if (error) throw new Error(error.message);
@@ -84,7 +87,7 @@ export async function postSupportMessage(conv, senderId, fields, { fromCustomer 
 export async function supportNote(conv, text) {
   const { data } = await supabase
     .from("chat_messages")
-    .insert({ conversation_id: conv.id, sender_id: null, body: text.slice(0, MAX_BODY) })
+    .insert({ conversation_id: conv.id, sender_id: null, body: sealText(text.slice(0, MAX_BODY), conv.id) })
     .select(MESSAGE_FIELDS)
     .single();
   return data;
@@ -104,9 +107,6 @@ export async function supportMessages(conversationId, before) {
   return (data || []).reverse();
 }
 
-const attachmentOut = (m) =>
-  m.attachment && !m.deleted_at ? { name: m.attachment.name, size: m.attachment.size, type: m.attachment.type } : null;
-
 /** What the customer sees: support staff appear by first name only. */
 export async function messagesForCustomer(rows, customerId) {
   const dir = rows.some((m) => m.sender_id && m.sender_id !== customerId) ? await staffDirectory() : null;
@@ -114,7 +114,7 @@ export async function messagesForCustomer(rows, customerId) {
     id: m.id,
     from: m.sender_id === customerId ? "you" : m.sender_id ? "support" : "system",
     agent: m.sender_id && m.sender_id !== customerId ? firstName(dir?.get(m.sender_id)?.name) : null,
-    body: m.deleted_at ? null : m.body,
+    body: m.deleted_at ? null : openText(m.body, m.conversation_id),
     attachment: attachmentOut(m),
     created_at: m.created_at,
     deleted: Boolean(m.deleted_at),
@@ -133,7 +133,7 @@ export async function messagesForStaff(rows, customersById = new Map()) {
       sender_id: m.sender_id,
       from: !m.sender_id ? "system" : customer ? "customer" : "staff",
       sender_name: customer ? customer.full_name || customer.email : staff?.name || (m.sender_id ? "Former staff" : null),
-      body: m.deleted_at ? null : m.body,
+      body: m.deleted_at ? null : openText(m.body, m.conversation_id),
       attachment: attachmentOut(m),
       created_at: m.created_at,
       deleted: Boolean(m.deleted_at),

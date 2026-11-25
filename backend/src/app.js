@@ -36,6 +36,7 @@ import chatRoutes from "./routes/chat.routes.js";
 import teamRoutes from "./routes/team.routes.js";
 import supportRoutes from "./routes/support.routes.js";
 import meetingsRoutes from "./routes/meetings.routes.js";
+import chatFilesRoutes from "./routes/chatFiles.routes.js";
 import { requireStaff } from "./middleware/requireStaff.js";
 
 const app = express();
@@ -153,11 +154,20 @@ app.use("/api/auth", sessionRateLimiter, authRoutes);
 const heavyWrites = (req, res, next) =>
   req.method === "GET" ? next() : heavyRateLimiter(req, res, next);
 
+// Private conversations, staff data and sign-in responses: never kept in a
+// browser, proxy or shared-computer cache.
+app.use(["/api/chat", "/api/chat-files", "/api/support", "/api/admin", "/api/team", "/api/meetings", "/api/auth"], (req, res, next) => {
+  res.set("Cache-Control", "no-store, private");
+  next();
+});
+
 app.use("/api/profile", requireAuth, apiRateLimiter, heavyWrites, profileRoutes);
 app.use("/api/payments", requireAuth, apiRateLimiter, requireVerified, paymentsRoutes);
 app.use("/api/admin", requireAuth, requireAdmin, adminRoutes);
 // Staff messaging (admin portal + employee portal; see chat.routes.js).
 app.use("/api/chat", requireAuth, apiRateLimiter, requireStaff, chatRoutes);
+// Chat attachment downloads (decrypted): the signed ticket is the permission.
+app.use("/api/chat-files", apiRateLimiter, chatFilesRoutes);
 // Staff meetings, Google Meet when configured (meetings.routes.js).
 app.use("/api/meetings", requireAuth, apiRateLimiter, requireStaff, meetingsRoutes);
 // Employee portal: own profile and attendance (team.routes.js).

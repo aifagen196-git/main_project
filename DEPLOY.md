@@ -85,17 +85,51 @@ One release that adds: super admins and sub-admins with chosen sections, employe
 attendance, staff messages, the website's Help chat (customers talk to admins), and
 meetings. In this order:
 
-1. **Database:** migrations `0036` to `0040`. These were already run on the live database
-   on 2026-11-21 to 2026-11-24, so there is nothing to run unless the database was
+1. **Database:** migrations `0036` to `0041`. These were already run on the live database
+   on 2026-11-21 to 2026-11-26, so there is nothing to run unless the database was
    restored or replaced.
-2. **API:** release as usual (above). New optional settings: `TEAM_PORTAL_URL`, and the
-   two Google settings in the section below. Nothing else changes in `.env`.
+2. **API:** release as usual (above). New settings:
+   - `CHAT_ENCRYPTION_KEY` (**required**, see "Chat encryption" below)
+   - optional: `TEAM_PORTAL_URL`, `API_PUBLIC_URL`, and the two Google settings in the
+     section below.
 3. **Admin console:** rebuild and copy it as before. It now has Support, Messages,
    Meetings, Employees and Attendance. The existing admin is a super admin. Other
    admins are added in System, where a super admin picks their role and sections.
 4. **Employee portal:** the steps in the next section.
 5. **Check:** the website shows a "Help" button at the bottom right after signing in;
    a message sent there appears in the admin console under Support.
+
+### Chat encryption
+
+Staff messages and support chats are encrypted before they are stored: message text,
+file names and the files themselves. The database and file storage only hold scrambled
+data; only the API, with `CHAT_ENCRYPTION_KEY`, can read them.
+
+- **Use the same key as the development copy.** The chats already in the live database
+  were encrypted on 2026-11-26 with the key in the developer's `backend/.env`. Copy that
+  exact `CHAT_ENCRYPTION_KEY` line into the server's `.env`. A different key makes those
+  chats show "This message can't be shown".
+- **Keep a copy of the key somewhere safe, away from the server** (a password manager).
+  If it's lost, stored chats can't be recovered by anyone.
+- Never put the key in git, chat or email.
+- On start the API logs `Chat encryption: on`. If it says OFF, the key is missing and new
+  messages are stored as plain text.
+- Changing the key later: put the new key in `CHAT_ENCRYPTION_KEY` and the old one in
+  `CHAT_ENCRYPTION_KEYS_OLD`, restart, then run
+  `node scripts/encryptChatHistory.mjs --apply --rotate` in `backend/`.
+- File downloads now come from the API (`/api/chat-files`), not from Supabase storage
+  links.
+
+Other protections in this release:
+- **Linked devices.** Staff can see every device they're signed in on and sign any of
+  them out. In the admin console it's under Operations → Linked devices; in the employee
+  portal it's on the Profile page. Admins can also sign an employee out on every device
+  (Employees → Account → Sign out everywhere). Deactivating an employee also signs them
+  out everywhere.
+- **Security policy (CSP)** in both portal builds. It allows connections only to the API
+  named in `VITE_API_URL`, so set `VITE_API_URL` to the live API address when building.
+- **No caching.** Chat, support, admin and sign-in responses are marked `no-store`, so
+  they aren't kept in browser or proxy caches.
 
 Who can do what: a super admin can do everything. A sub-admin only opens the sections
 ticked for them, plus Messages and Meetings, which every admin has. Only a super admin
