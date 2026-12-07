@@ -188,6 +188,33 @@ Screen. They then open full screen from their own icon. For this to work:
 The app keeps only its own screens on the device (HTML, scripts, icons), never account
 data. A new release shows up the next time the app is opened.
 
+## Emails through Resend (required for this release)
+
+All of the site's emails now go out through Resend, not Supabase:
+- sign-up verification codes
+- password reset links, and admin-sent "set your password" links
+- employee invitations and password links
+- a "you have a reply" note to customers when support answers. The reply itself isn't in
+  the email.
+
+Without these settings, people can't verify new accounts, so set them **before**
+releasing:
+
+1. **Resend:** create an account at resend.com, then go to Domains → Add `aifagenlabs.com`
+   and add the DNS records it shows. Wait until the domain shows as Verified.
+2. **API keys:** create a key under API Keys with "Sending access".
+3. **Server `.env`:**
+   - `RESEND_API_KEY=` the key
+   - `EMAIL_FROM=AIFAGen <no-reply@aifagenlabs.com>`
+4. **Supabase:** go to Authentication → URL Configuration → Redirect URLs and add:
+   - `https://aifagenlabs.com/**`
+   - `https://www.aifagenlabs.com/**`
+   - `https://team.aifagenlabs.com/**`
+
+   Without these, emailed links land on the main site instead of the employee portal.
+5. **Check:** sign up with a test address. The code email should arrive within a minute.
+   Also use Forgot password once.
+
 ## Google Meet for staff meetings (optional)
 
 Without this, staff schedule meetings by pasting a link (Meet, Zoom, Teams). With it,

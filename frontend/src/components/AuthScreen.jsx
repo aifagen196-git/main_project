@@ -205,7 +205,13 @@ export default function AuthScreen({ onBack }) {
 
         <div style={{ animation: "riseIn .8s cubic-bezier(.2,.7,.2,1) .1s both" }}>
           <div style={{ fontFamily: C.display, fontSize: "clamp(32px,3.6vw,48px)", lineHeight: 1.05, letterSpacing: "-.03em", fontWeight: 560 }}>
-            {isSignup ? (
+            {isVerify ? (
+              <>
+                One quick check,
+                <br />
+                <span style={{ fontStyle: "italic", fontWeight: 400, opacity: 0.8 }}>then you're in.</span>
+              </>
+            ) : isSignup ? (
               <>
                 Seven days on us.
                 <br />
@@ -220,7 +226,9 @@ export default function AuthScreen({ onBack }) {
             )}
           </div>
           <p style={{ margin: "20px 0 0", fontSize: 15.5, lineHeight: 1.6, opacity: 0.78, maxWidth: "26em" }}>
-            {isSignup
+            {isVerify
+              ? "We emailed you a 6-digit code to make sure the address is yours. It only takes a moment."
+              : isSignup
               ? "Try Basic free for 7 days. Upload your resume and see which live openings fit you, and why."
               : "Your matches, saved jobs, applications and resume feedback are where you left them."}
           </p>

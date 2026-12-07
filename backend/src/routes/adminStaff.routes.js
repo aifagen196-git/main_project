@@ -1,6 +1,7 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
 import { endSessions } from "../services/auth/sessions.js";
+import { inviteStaff, sendPasswordLink } from "../services/email/links.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
 
 // Employees and day-level attendance (migration 0037). Mounted inside the
@@ -83,20 +84,14 @@ router.post("/employees", async (req, res) => {
 
   let userId = await findAccountId(email);
   let invited = false;
+  let emailSent = null;
   if (!userId) {
-    const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
-      data: { account_type: "staff", full_name: fields.full_name },
-      redirectTo: `${teamPortalUrl()}/?invite=1`,
-    });
-    if (error) {
-      const limited = error.status === 429 || /rate limit/i.test(error.message);
-      return res.status(limited ? 429 : 400).json({
-        success: false,
-        message: limited ? "Too many emails sent. Wait a few minutes and try again." : error.message,
-      });
-    }
-    userId = data.user.id;
+    // Account created here; the invitation goes out through Resend.
+    const r = await inviteStaff(email, fields.full_name, `${teamPortalUrl()}/?invite=1`);
+    if (r.error) return res.status(400).json({ success: false, message: r.error });
+    userId = r.userId;
     invited = true;
+    emailSent = r.emailSent;
   }
 
   const { data: employee, error } = await supabase
@@ -109,8 +104,8 @@ router.post("/employees", async (req, res) => {
     return res.status(dup ? 409 : 500).json({ success: false, message: dup ? "That account is already an employee." : error.message });
   }
 
-  await audit(req, "employee.create", userId, { email, invited });
-  return res.status(201).json({ success: true, employee, invited });
+  await audit(req, "employee.create", userId, { email, invited, emailSent });
+  return res.status(201).json({ success: true, employee, invited, emailSent });
 });
 
 router.patch("/employees/:id", async (req, res) => {
@@ -196,14 +191,8 @@ router.post("/employees/:id/invite", async (req, res) => {
   if (!emp) return res.status(404).json({ success: false, message: "Employee not found." });
   if (emp.status !== "active") return res.status(400).json({ success: false, message: "Reactivate the employee first." });
 
-  const { error } = await supabase.auth.resetPasswordForEmail(emp.email, { redirectTo: `${teamPortalUrl()}/?recovery=1` });
-  if (error) {
-    const limited = error.status === 429 || /rate limit/i.test(error.message);
-    return res.status(limited ? 429 : 502).json({
-      success: false,
-      message: limited ? "Too many emails sent. Wait a few minutes and try again." : "The email could not be sent.",
-    });
-  }
+  const sent = await sendPasswordLink(emp.email, `${teamPortalUrl()}/?recovery=1`, "staff");
+  if (!sent.ok) return res.status(502).json({ success: false, message: "The email could not be sent. Try again in a minute." });
   await audit(req, "employee.invite", req.params.id, { email: emp.email });
   return res.json({ success: true });
 });

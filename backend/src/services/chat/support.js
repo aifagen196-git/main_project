@@ -2,6 +2,7 @@ import { supabase } from "../../config/supabase.js";
 import { staffDirectory } from "../staff/directory.js";
 import { sealText, openText } from "./crypto.js";
 import { attachmentOut } from "./files.js";
+import { sendEmail, supportReplyEmail } from "../email/resend.service.js";
 
 // Customer support chat (migration 0039): one conversation per customer with
 // the admin team, stored in the chat tables with kind = 'support'. Used by
@@ -80,7 +81,51 @@ export async function postSupportMessage(conv, senderId, fields, { fromCustomer 
     patch.status = "open";
   }
   await supabase.from("chat_conversations").update(patch).eq("id", conv.id);
+  if (!fromCustomer && senderId) {
+    // In the background: the reply is saved whatever happens to the email.
+    notifyCustomer(conv, data, senderId).catch((e) => console.error("Support reply email failed", e.message));
+  }
   return data;
+}
+
+const siteUrl = () => {
+  const first = (process.env.CORS_ORIGIN || "").split(",")[0].trim();
+  return process.env.SITE_URL || (process.env.NODE_ENV === "production" ? "https://aifagenlabs.com" : first || "http://localhost:5173");
+};
+
+/**
+ * Emails the customer that support replied, at most once per batch of
+ * replies: only when they had nothing unread from support before this one,
+ * and not while they're chatting (they wrote in the last 10 minutes).
+ * Returns why it did or didn't send (for tests and logs).
+ */
+export async function notifyCustomer(conv, reply, senderId) {
+  const [{ count: earlierUnread }, { count: recentFromCustomer }] = await Promise.all([
+    supabase
+      .from("chat_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("conversation_id", conv.id)
+      .gt("id", Number(conv.customer_read_id) || 0)
+      .lt("id", reply.id)
+      .neq("sender_id", conv.customer_id)
+      .not("sender_id", "is", null)
+      .is("deleted_at", null),
+    supabase
+      .from("chat_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("conversation_id", conv.id)
+      .eq("sender_id", conv.customer_id)
+      .gte("created_at", new Date(Date.now() - 10 * 60 * 1000).toISOString()),
+  ]);
+  if (earlierUnread) return "already-notified";
+  if (recentFromCustomer) return "customer-active";
+
+  const { data: user } = await supabase.auth.admin.getUserById(conv.customer_id);
+  const email = user?.user?.email;
+  if (!email) return "no-email";
+  const dir = await staffDirectory();
+  const sent = await sendEmail({ to: email, ...supportReplyEmail(dir.get(senderId)?.name ? firstName(dir.get(senderId).name) : null, siteUrl()) });
+  return sent.ok ? "sent" : "failed";
 }
 
 /** A note in the thread ("Conversation closed"): no sender. */

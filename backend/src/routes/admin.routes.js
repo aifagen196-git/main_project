@@ -1,12 +1,12 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
+import { sendPasswordLink } from "../services/email/links.js";
 import { jobsDb, dbFor } from "../config/jobsDb.js";
 import { listPayments, monthlyEquivalent } from "../services/payments/razorpay.service.js";
 import { invalidatePlanCache } from "../middleware/requireActivePlan.js";
 import { validArea } from "../utils/profileFields.js";
 import { toAdminE164 } from "../utils/phone.js";
 import crypto from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
 import { ADMIN_SECTIONS, adminCan, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
 import staffRoutes from "./adminStaff.routes.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
@@ -474,14 +474,8 @@ router.post("/users", async (req, res) => {
 
   let emailSent = false;
   if (!password) {
-    const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { error: mailErr } = await client.auth.resetPasswordForEmail(email, {
-      redirectTo: `${siteUrl()}/?recovery=1`,
-    });
-    if (mailErr) console.error("Set-password email failed", mailErr.message);
-    emailSent = !mailErr;
+    emailSent = (await sendPasswordLink(email, `${siteUrl()}/?recovery=1`, "set")).ok;
+    if (!emailSent) console.error("Set-password email failed for a new account");
   }
 
   await logAudit(req, {
@@ -751,18 +745,10 @@ router.post("/users/:id/password", async (req, res) => {
 
   if (sendResetEmail === true) {
     if (!profile.email) return res.status(400).json({ success: false, message: "This account has no email address." });
-    const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { error } = await client.auth.resetPasswordForEmail(profile.email, {
-      redirectTo: `${siteUrl()}/?recovery=1`,
-    });
-    if (error) {
-      console.error("Admin reset email failed", error.message);
-      return res.status(error.status === 429 ? 429 : 502).json({
-        success: false,
-        message: error.status === 429 ? "Too many emails sent. Wait a few minutes and try again." : "The email could not be sent.",
-      });
+    const sent = await sendPasswordLink(profile.email, `${siteUrl()}/?recovery=1`, "reset");
+    if (!sent.ok) {
+      console.error("Admin reset email failed");
+      return res.status(502).json({ success: false, message: "The email could not be sent. Try again in a minute." });
     }
     await logAudit(req, {
       action: "user.password_reset_email",
