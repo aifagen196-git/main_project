@@ -110,6 +110,19 @@ async function countRows(table, apply = (q) => q) {
 
 const jobCount = (apply) => countRows("jobs", apply).catch(() => null);
 
+// Per-source job counts in one grouped query (migration 0042):
+// Map(source -> { total, active, seen }) or null when the function isn't
+// there (e.g. a jobs database set up without it) or fails; callers then fall
+// back to counting source by source.
+async function jobSourceStats(since) {
+  const { data, error } = await jobsDb.rpc("admin_job_source_stats", { p_since: since });
+  if (error || !Array.isArray(data)) {
+    if (error) console.error("admin_job_source_stats failed, counting per source", error.message);
+    return null;
+  }
+  return new Map(data.map((r) => [r.source, { total: Number(r.total), active: Number(r.active), seen: Number(r.seen_since) }]));
+}
+
 // Runs fn over items with at most `size` running at once (a pool, so one
 // slow item doesn't hold up the rest). Counting jobs for ~50 sources all at
 // once made some counts hit the database's statement timeout.
@@ -1227,10 +1240,13 @@ router.get("/collector-runs", async (req, res) => {
     if (!latestBySource.has(r.source)) latestBySource.set(r.source, r);
   }
   const since = isoDaysAgo(1);
+  const stats = await jobSourceStats(since);
   // A count that still fails is null (unknown) rather than failing the page.
   const latest = await inBatches([...latestBySource.values()], 8, async (r) => {
     if (r.source === "cleanupExpiredJobs") return r;
-    const seen24h = await countRows("jobs", (q) => q.eq("source", r.source).gte("last_seen", since)).catch(() => null);
+    const seen24h = stats
+      ? (stats.get(r.source)?.seen ?? 0)
+      : await countRows("jobs", (q) => q.eq("source", r.source).gte("last_seen", since)).catch(() => null);
     const status = r.status === "ok" && seen24h === 0 ? "empty" : r.status;
     return { ...r, seen24h, status };
   });
@@ -1296,17 +1312,28 @@ router.get("/jobs/sources", async (req, res) => {
   // that appear in the newest 1000 rows. collector_runs has exactly one row
   // per collector run and is small, so it's the reliable list of source names;
   // the newest slice of `jobs` then catches anything that never logged a run.
-  const [runs, recent] = await Promise.all([
+  // The grouped stats already list every source in jobs; the newest-jobs
+  // scan below is only needed when they're unavailable.
+  const [runs, stats] = await Promise.all([
     jobsDb.from("collector_runs").select("source").limit(1000),
-    jobsDb.from("jobs").select("source").order("created_at", { ascending: false }).limit(1000),
+    jobSourceStats(isoDaysAgo(1)),
   ]);
+  const recent = stats
+    ? { data: [] }
+    : await jobsDb.from("jobs").select("source").order("created_at", { ascending: false }).limit(1000);
   if (runs.error && recent.error) {
     return res.status(500).json({ success: false, message: runs.error.message });
   }
 
   const names = [
-    ...new Set([...(runs.data || []), ...(recent.data || [])].map((r) => r.source).filter(Boolean)),
+    ...new Set([...(runs.data || []), ...(recent.data || []), ...(stats ? [...stats.keys()].map((source) => ({ source })) : [])].map((r) => r.source).filter(Boolean)),
   ].sort();
+  if (stats) {
+    return res.json({
+      success: true,
+      sources: names.map((name) => ({ source: name, total: stats.get(name)?.total ?? 0, active: stats.get(name)?.active ?? 0 })),
+    });
+  }
   // A count that still fails is null (unknown) rather than failing the list.
   const safeCount = (apply) => countRows("jobs", apply).catch(() => null);
   const sources = await inBatches(names, 8, async (name) => ({
