@@ -24,7 +24,7 @@ import ConfirmPayment from "../components/ConfirmPayment";
  */
 
 const P = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   clay: "#F43F5E",
   ink: "var(--ink)",
   page: "var(--surface-2)",
@@ -33,16 +33,14 @@ const P = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 const kicker = {
   fontFamily: P.mono,
-  fontSize: 10,
+  fontSize: 12.5,
   fontWeight: 700,
-  letterSpacing: ".16em",
-  textTransform: "uppercase",
   color: P.faint,
 };
 
@@ -275,10 +273,8 @@ export default function Pricing({ profile, refresh, onboarding = false }) {
                 <span
                   style={{
                     fontFamily: P.mono,
-                    fontSize: 10,
+                    fontSize: 12.5,
                     fontWeight: 700,
-                    letterSpacing: ".08em",
-                    textTransform: "uppercase",
                     color: P.muted,
                     background: P.page,
                     border: `1px solid ${P.line}`,

@@ -53,8 +53,7 @@ export default function AppShell({ profile, refresh, exit }) {
     <div
       className="font-body"
       style={{
-        background:
-          "radial-gradient(1200px 600px at 100% -10%,rgba(109,74,255,.07),transparent 55%),radial-gradient(900px 500px at 0% 110%,rgba(245,158,11,.05),transparent 55%),var(--surface-2)",
+        background: "var(--surface-2)",
         color: "var(--ink)",
       }}
     >
@@ -119,6 +118,7 @@ export default function AppShell({ profile, refresh, exit }) {
                 }
               >
               <PageErrorBoundary key={pathname}>
+              <div key={pathname} className="page-enter">
               <Routes>
                 <Route
                   path="/"
@@ -178,6 +178,7 @@ export default function AppShell({ profile, refresh, exit }) {
                     been removed (e.g. the old /prep screen). */}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
+              </div>
               </PageErrorBoundary>
               </Suspense>
             </div>
@@ -218,7 +219,7 @@ function TrialBanner({ profile }) {
         <strong>Free trial:</strong>{" "}
         {days === 0 ? "ends today" : `${days} day${days === 1 ? "" : "s"} left`} (until {ends}).
       </span>
-      <Link to="/pricing" style={{ marginLeft: "auto", fontWeight: 700, color: "#6D4AFF", textDecoration: "none" }}>
+      <Link to="/pricing" style={{ marginLeft: "auto", fontWeight: 700, color: "var(--brand)", textDecoration: "none" }}>
         Choose a plan →
       </Link>
     </div>

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import app from "./app.js";
+import { encryptionStatus } from "./services/chat/crypto.js";
 import { warmJobPoolCache } from "./services/jobs/matching.service.js";
 
 const PORT = process.env.PORT || 5000;
@@ -10,6 +11,7 @@ app.listen(PORT, "0.0.0.0", () => {
   console.log("🚀 AIFAGen Backend Started");
   console.log(`🌍 Environment : ${process.env.NODE_ENV || "development"}`);
   console.log(`📡 Server      : http://localhost:${PORT}`);
+  console.log(`🔒 ${encryptionStatus()}`);
   console.log("========================================");
 
   // Fire-and-forget: pre-warm the job matching pool so the first real user

@@ -6,13 +6,14 @@ import { reportAiCall } from "./usage.js";
 // Configure with GROQ_API_KEY (+ optional GROQ_MODEL) in backend/.env.
 //
 // MODEL NAMES GO STALE. Groq retires hosted models on a rolling basis — the
-// previous default (`llama-3.3-70b-versatile`) was decommissioned and 404'd
-// every call, which silently fell through to the rate-limited Gemini key
+// earlier defaults (`llama-3.3-70b-versatile`, then
+// `meta-llama/llama-4-maverick-17b-128e-instruct` in Nov 2026) were
+// decommissioned and 404'd every call, which silently fell through to the rate-limited Gemini key
 // (see the fallthrough in anthropic.service.js). If AI calls start failing
 // with a 404 / "model does not exist", set GROQ_MODEL in backend/.env to a
 // current one from https://console.groq.com/docs/models.
-const GROQ_MODEL = () =>
-  process.env.GROQ_MODEL || "meta-llama/llama-4-maverick-17b-128e-instruct";
+export const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
+const GROQ_MODEL = () => process.env.GROQ_MODEL || GROQ_DEFAULT_MODEL;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 // Per-request deadline. Must stay well under the frontend's upload timeout so a
 // stalled provider surfaces as a fast, clear failure instead of a hung request.
@@ -51,6 +52,9 @@ export async function groqCompleteText(prompt, system, maxTokens = 3000, opts = 
       { role: "user", content: prompt },
     ],
     ...(opts.json ? { response_format: { type: "json_object" } } : {}),
+    // gpt-oss models reason before answering, and that reasoning counts
+    // against max_tokens. "low" keeps it short so the answer isn't cut off.
+    ...(/^openai\/gpt-oss/.test(GROQ_MODEL()) ? { reasoning_effort: "low" } : {}),
   };
 
   const MAX_ATTEMPTS = 3;

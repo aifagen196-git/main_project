@@ -79,6 +79,133 @@ the latest commit is what you expect: `git log --oneline -1`.
   Migrations are not undone; they are written to be safe to re-run.
 - **Look at the CI result** on GitHub for the commit first (green tick = tests passed).
 
+## Staff tools release (admin roles, employees, messages, support chat, meetings)
+
+One release that adds: super admins and sub-admins with chosen sections, employees and
+attendance, staff messages, the website's Help chat (customers talk to admins), and
+meetings. In this order:
+
+1. **Database:** migrations `0036` to `0041`. These were already run on the live database
+   on 2026-11-21 to 2026-11-26, so there is nothing to run unless the database was
+   restored or replaced.
+2. **API:** release as usual (above). New settings:
+   - `CHAT_ENCRYPTION_KEY` (**required**, see "Chat encryption" below)
+   - optional: `TEAM_PORTAL_URL`, `API_PUBLIC_URL`, and the two Google settings in the
+     section below.
+3. **Admin console:** rebuild and copy it as before. It now has Support, Messages,
+   Meetings, Employees and Attendance. The existing admin is a super admin. Other
+   admins are added in System, where a super admin picks their role and sections.
+4. **Employee portal:** the steps in the next section.
+5. **Check:** the website shows a "Help" button at the bottom right after signing in;
+   a message sent there appears in the admin console under Support.
+
+### Chat encryption
+
+Staff messages and support chats are encrypted before they are stored: message text,
+file names and the files themselves. The database and file storage only hold scrambled
+data; only the API, with `CHAT_ENCRYPTION_KEY`, can read them.
+
+- **Use the same key as the development copy.** The chats already in the live database
+  were encrypted on 2026-11-26 with the key in the developer's `backend/.env`. Copy that
+  exact `CHAT_ENCRYPTION_KEY` line into the server's `.env`. A different key makes those
+  chats show "This message can't be shown".
+- **Keep a copy of the key somewhere safe, away from the server** (a password manager).
+  If it's lost, stored chats can't be recovered by anyone.
+- Never put the key in git, chat or email.
+- On start the API logs `Chat encryption: on`. If it says OFF, the key is missing and new
+  messages are stored as plain text.
+- Changing the key later: put the new key in `CHAT_ENCRYPTION_KEY` and the old one in
+  `CHAT_ENCRYPTION_KEYS_OLD`, restart, then run
+  `node scripts/encryptChatHistory.mjs --apply --rotate` in `backend/`.
+- File downloads now come from the API (`/api/chat-files`), not from Supabase storage
+  links.
+
+Other protections in this release:
+- **Linked devices.** Staff can see every device they're signed in on and sign any of
+  them out. In the admin console it's under Operations → Linked devices; in the employee
+  portal it's on the Profile page. Admins can also sign an employee out on every device
+  (Employees → Account → Sign out everywhere). Deactivating an employee also signs them
+  out everywhere.
+- **Security policy (CSP)** in both portal builds. It allows connections only to the API
+  named in `VITE_API_URL`, so set `VITE_API_URL` to the live API address when building.
+- **No caching.** Chat, support, admin and sign-in responses are marked `no-store`, so
+  they aren't kept in browser or proxy caches.
+
+Who can do what: a super admin can do everything. A sub-admin only opens the sections
+ticked for them, plus Messages and Meetings, which every admin has. Only a super admin
+can change another admin's password, email or two-step sign-in. Changing an employee's
+password or email also needs the Employees section.
+
+## Employee portal (team.aifagenlabs.com)
+
+A separate small website for employees: messages, their attendance and their profile.
+Like the admin console, its source is handed over separately (it is not in this repo).
+It only talks to the API, so it holds no keys.
+
+1. DNS: an `A` record for `team` pointing at the server.
+2. `.env`: add `https://team.aifagenlabs.com` to `CORS_ORIGIN`, and set
+   `TEAM_PORTAL_URL=https://team.aifagenlabs.com` (where invitation and password emails
+   send employees). Then `docker compose up -d`.
+3. Supabase, Authentication, URL Configuration, Redirect URLs: add
+   `https://team.aifagenlabs.com/**`. Without it, invitation and reset links land on the
+   main website instead.
+4. Build it: in the portal folder run `npm ci`, then `npm run build` with `VITE_API_URL`
+   set to the API's public address (the same value the admin console uses). Copy the
+   `dist/` folder to the server, for example to `./team/dist`.
+5. Caddy: serve those files on the new address, sending every unknown path to
+   `index.html`. A block like this (mount `./team/dist` into the Caddy container at
+   `/srv/team`, read-only):
+
+   ```
+   team.aifagenlabs.com {
+       root * /srv/team
+       try_files {path} /index.html
+       file_server
+       header {
+           X-Frame-Options DENY
+           X-Content-Type-Options nosniff
+           Referrer-Policy no-referrer
+       }
+   }
+   ```
+
+Employees are added in the admin console (Team, Employees). Each new employee gets an
+invitation email, chooses a password, and sets up an authenticator app on first sign-in.
+If someone loses their phone, an admin uses "Reset two-step" on the Employees page.
+
+### Installing the portals as apps
+
+The employee portal and the admin console can be installed like apps: on Android and
+desktop Chrome/Edge an "Install" button appears; on iPhone/iPad, Share → Add to Home
+Screen. They then open full screen from their own icon. For this to work:
+
+- Serve them over **HTTPS** (Caddy does this automatically).
+- Serve `sw.js` and `manifest.webmanifest` from the site root, as built (`dist/`).
+  Don't give `sw.js` a long cache time; Caddy's default `file_server` is fine.
+- The files in `dist/assets/` have content hashes in their names and can be cached
+  for a long time.
+
+The app keeps only its own screens on the device (HTML, scripts, icons), never account
+data. A new release shows up the next time the app is opened.
+
+## Google Meet for staff meetings (optional)
+
+Without this, staff schedule meetings by pasting a link (Meet, Zoom, Teams). With it,
+the "Schedule a meeting" form can create a Google Meet link and Google emails calendar
+invitations. Needs the Google Workspace account; recording needs Business Standard or higher.
+
+1. In Google Workspace, create (or choose) a user that owns the meetings calendar, for
+   example `meetings@aifagenlabs.com`.
+2. Google Cloud console: create a project, enable the **Google Calendar API**, create a
+   **service account**, and add a **JSON key** for it. Keep the key file secret.
+3. Google Workspace Admin console: Security, Access and data control, API controls,
+   **Domain-wide delegation**, Add new: the service account's client ID, scope
+   `https://www.googleapis.com/auth/calendar.events`.
+4. On the server only (never in git): put the key file next to `.env`, mount it into the
+   API container read-only, and set in `.env`:
+   `GOOGLE_SERVICE_ACCOUNT_FILE=/path/inside/container/google-key.json` and
+   `GOOGLE_CALENDAR_USER=meetings@aifagenlabs.com`. Then `docker compose up -d`.
+
 ## Looking after it
 
 ```bash

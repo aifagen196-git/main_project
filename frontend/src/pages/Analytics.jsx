@@ -22,7 +22,7 @@ import { planLimits } from "../utils/plan";
  */
 
 const A = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   ochre: "#F59E0B",
   clay: "#F43F5E",
   slate: "var(--ink-2)",
@@ -35,8 +35,8 @@ const A = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 const STATUS_META = {
@@ -49,10 +49,8 @@ const STATUS_META = {
 
 const kicker = {
   fontFamily: A.mono,
-  fontSize: 9.5,
+  fontSize: 12.5,
   fontWeight: 700,
-  letterSpacing: ".14em",
-  textTransform: "uppercase",
   color: A.faint,
 };
 

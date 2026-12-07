@@ -11,15 +11,15 @@ import { safeUrl } from "../utils/safeUrl";
    instead of hiding entirely when there's nothing to show. */
 
 const S = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   ink: "var(--ink)",
   page: "var(--surface-2)",
   line: "var(--line)",
   lineSoft: "var(--line-soft)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 function jobInitial(company = "") {
@@ -58,10 +58,8 @@ export default function InternalJobs() {
         <div
           style={{
             fontFamily: S.mono,
-            fontSize: 10,
+            fontSize: 12.5,
             fontWeight: 700,
-            letterSpacing: ".16em",
-            textTransform: "uppercase",
             color: S.faint,
           }}
         >

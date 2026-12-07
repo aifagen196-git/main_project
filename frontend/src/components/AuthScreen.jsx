@@ -1,39 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { signIn, signUp, sendPasswordReset, getAuthConfig } from "../services/auth";
 import { AREAS_OF_INTEREST } from "../utils/areas";
-import { PLACED_AT } from "../data/companies";
+import { SUPPORT_EMAIL } from "../data/site";
+import "./landing/landing.css";
 import Turnstile from "./common/Turnstile";
 
-/* Exact port of the "AIFAGen v3" auth screen. Palette, type ramp and spacing
-   come from the design spec, so static properties are written inline; hover
-   and focus states live in styles/app.css. The sign-up mode
-   reuses the same treatment, since the spec only draws the log-in state. */
+/* Log in / sign up / reset. Same look as the home page (landing.css, .lp):
+   warm paper, an ink panel, a serif for headings. Static properties are
+   inline; hover and focus states live in styles/app.css. */
 
 const C = {
-  brand: "#6D4AFF",
-  ink: "var(--ink)",
-  page: "var(--surface-2)",
-  line: "var(--line)",
-  lineMid: "var(--line)",
-  muted: "var(--ink-2)",
-  faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  brand: "var(--lp-accent-ink)",
+  ink: "var(--lp-ink)",
+  page: "var(--lp-paper)",
+  line: "var(--lp-rule)",
+  lineMid: "var(--lp-rule)",
+  muted: "var(--lp-ink-2)",
+  faint: "var(--lp-ink-3)",
+  display: "var(--lp-serif)",
 };
 
 const fieldLabel = {
-  fontFamily: C.mono,
-  fontSize: 10,
-  fontWeight: 700,
-  letterSpacing: ".14em",
-  textTransform: "uppercase",
-  color: C.faint,
+  fontSize: 13.5,
+  fontWeight: 600,
+  color: C.ink,
 };
 
 const fieldInput = {
   width: "100%",
   marginTop: 8,
-  background: "var(--surface)",
+  background: "var(--lp-card)",
   border: `1px solid ${C.lineMid}`,
   borderRadius: 12,
   padding: "14px 15px",
@@ -42,65 +38,6 @@ const fieldInput = {
   outline: "none",
   transition: "border-color .2s,box-shadow .2s",
 };
-
-/* Same scrolling-strip technique as the landing page's "Candidates placed
-   at" company marquee (components/landing/Marquee.jsx): a doubled array animated
-   with the existing `marquee` keyframe for a seamless loop, edge-faded with
-   a mask so nothing hard-cuts at the panel border.
-   No actual logo image files exist anywhere in this project, and using
-   another company's trademarked logo image without verified permission is
-   a different, bigger risk than a stock photo — so this reuses the exact
-   company list as the landing page (data/companies.js), styled as
-   bold text wordmarks, the standard "trusted by" treatment when you don't
-   have official logo assets to drop in. */
-
-function CompanyMarqueeRow({ duration, reverse, top }) {
-  return (
-    <div
-      aria-hidden="true"
-      className="v3-auth-marquee"
-      style={{
-        position: "absolute",
-        top,
-        left: 0,
-        right: 0,
-        overflow: "hidden",
-        maskImage:
-          "linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)",
-        WebkitMaskImage:
-          "linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)",
-        pointerEvents: "none",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          width: "max-content",
-          gap: 48,
-          animation: `marquee ${duration} linear infinite`,
-          animationDirection: reverse ? "reverse" : "normal",
-        }}
-      >
-        {[...PLACED_AT, ...PLACED_AT].map((name, i) => (
-          <span
-            key={`${name}-${i}`}
-            style={{
-              fontFamily: C.display,
-              fontSize: 18,
-              fontWeight: 700,
-              letterSpacing: "-.02em",
-              color: "#fff",
-              opacity: 0.5,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {name}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function friendlyAuthError(err) {
   const msg = err?.message || "";
@@ -198,20 +135,22 @@ export default function AuthScreen({ onBack }) {
 
   return (
     <div
-      className="font-body"
+      className="font-body lp"
       style={{
         minHeight: "100vh",
         display: "grid",
         gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))",
       }}
     >
-      {/* ---------------- LEFT PANEL ---------------- */}
+      {/* ---------------- LEFT PANEL ----------------
+          Same look as the home page (landing.css): ink band, serif, plain
+          facts. Only true statements; nothing invented about the visitor. */}
       <div
         className="auth-left"
         style={{
           overflow: "hidden",
-          background: "var(--inverse)",
-          color: "var(--on-inverse)",
+          background: "var(--lp-band)",
+          color: "var(--lp-on-band)",
           padding: "clamp(32px,5vw,64px)",
           display: "flex",
           flexDirection: "column",
@@ -219,162 +158,56 @@ export default function AuthScreen({ onBack }) {
           minHeight: 340,
         }}
       >
-        {/* Real looping video instead of a static photo or abstract/
-            illustrated treatment — a close-up business handshake over
-            documents, the universal "you got the job / deal closed" visual,
-            no identifiable face in frame, on-theme for a job-matching login
-            screen (Pexels License, free for commercial use, no attribution
-            required: "Closeup Video Of a Handshake" by Kampus Production,
-            https://www.pexels.com/video/closeup-video-of-a-handshake-8426051/).
-            SD (960x540) file is ~1.8MB — still light enough to autoplay
-            smoothly. `poster` is that same clip's own official thumbnail
-            (images.pexels.com) — shown while the video loads and as the
-            fallback if video playback fails (autoplay is blocked in some
-            browsers/embedded contexts). Dark gradient overlay on top keeps
-            text fully readable over the footage either way. */}
-        <video
-          aria-hidden="true"
-          autoPlay
-          muted
-          loop
-          playsInline
-          poster="https://images.pexels.com/videos/8426051/pexels-photo-8426051.jpeg?auto=compress&w=1600&dpr=1"
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            objectPosition: "center 35%",
-            pointerEvents: "none",
-          }}
-        >
-          <source
-            src="https://videos.pexels.com/video-files/8426052/8426052-sd_960_540_25fps.mp4"
-            type="video/mp4"
-          />
-        </video>
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            inset: 0,
-            background:
-              "linear-gradient(180deg,rgba(15,23,42,.88) 0%,rgba(15,23,42,.72) 45%,rgba(15,23,42,.93) 100%)",
-            pointerEvents: "none",
-          }}
-        />
-        {/* One brand-color glow for a touch of accent color over the photo. */}
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: "-20%",
-            left: "-10%",
-            width: "70%",
-            height: "120%",
-            background:
-              "radial-gradient(ellipse at center,rgba(109,74,255,.45),rgba(109,74,255,0) 65%)",
-            filter: "blur(30px)",
-            mixBlendMode: "screen",
-            animation: "auroraA 20s ease-in-out infinite",
-            pointerEvents: "none",
-          }}
-        />
-
-        {/* "Trusted by" company-name strip drifting past in the background. */}
-        <CompanyMarqueeRow duration="38s" top="80%" />
-
         <button
           onClick={onBack}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            background: "transparent",
-            border: "none",
-            cursor: "pointer",
-            padding: 0,
-          }}
+          style={{ display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", cursor: "pointer", padding: 0, color: "inherit" }}
         >
-          <img
-            src="/logo.png"
-            alt="AIFAGen Labs"
-            style={{
-              height: 48,
-              width: 48,
-              objectFit: "contain",
-              filter: "invert(1)",
-            }}
-          />
-          <span
-            style={{
-              fontFamily: C.display,
-              fontSize: 26,
-              fontWeight: 700,
-              letterSpacing: "-.03em",
-              color: "var(--on-inverse)",
-            }}
-          >
-            AIFAGen <span style={{ color: C.brand }}>Labs</span>
-          </span>
+          <img src="/logo.png" alt="" style={{ height: 34, width: 34, objectFit: "contain", filter: "var(--auth-logo-filter)" }} />
+          <span style={{ fontFamily: C.display, fontSize: 24, fontWeight: 650, letterSpacing: "-.02em" }}>AIFAGen Labs</span>
         </button>
 
         <div style={{ animation: "riseIn .8s cubic-bezier(.2,.7,.2,1) .1s both" }}>
-          <div
-            style={{
-              fontFamily: C.mono,
-              fontSize: 10,
-              fontWeight: 700,
-              letterSpacing: ".16em",
-              textTransform: "uppercase",
-              color: C.faint,
-            }}
-          >
-            Since you were last here
+          <div style={{ fontFamily: C.display, fontSize: "clamp(32px,3.6vw,48px)", lineHeight: 1.05, letterSpacing: "-.03em", fontWeight: 560 }}>
+            {isSignup ? (
+              <>
+                Seven days on us.
+                <br />
+                <span style={{ fontStyle: "italic", fontWeight: 400, opacity: 0.8 }}>Then pay once.</span>
+              </>
+            ) : (
+              <>
+                Good to see you
+                <br />
+                <span style={{ fontStyle: "italic", fontWeight: 400, opacity: 0.8 }}>again.</span>
+              </>
+            )}
           </div>
-          <div
-            style={{
-              fontFamily: C.display,
-              fontSize: "clamp(30px,4vw,52px)",
-              lineHeight: 1.02,
-              letterSpacing: "-.04em",
-              fontWeight: 700,
-              marginTop: 20,
-            }}
-          >
-            24 new roles
-            <br />
-            matched your
-            <br />
-            profile.
-          </div>
-          <p
-            style={{
-              margin: "20px 0 0",
-              fontSize: 15,
-              lineHeight: 1.6,
-              color: C.faint,
-              maxWidth: "26em",
-            }}
-          >
-            Your resume stays yours. We use it to rank opportunities, never to
-            spam recruiters on your behalf.
+          <p style={{ margin: "20px 0 0", fontSize: 15.5, lineHeight: 1.6, opacity: 0.78, maxWidth: "26em" }}>
+            {isSignup
+              ? "Try Basic free for 7 days. Upload your resume and see which live openings fit you, and why."
+              : "Your matches, saved jobs, applications and resume feedback are where you left them."}
           </p>
+          <ul style={{ listStyle: "none", margin: "28px 0 0", padding: 0, maxWidth: "26em" }}>
+            {[
+              "40,000+ live US openings, refreshed through the day",
+              "Matches ranked against your resume, with the reasons shown",
+              "Plans are paid once and never renew on their own",
+            ].map((t) => (
+              <li
+                key={t}
+                style={{ display: "flex", gap: 12, padding: "11px 0", borderTop: "1px solid color-mix(in srgb, var(--lp-on-band) 18%, transparent)", fontSize: 14.5, lineHeight: 1.5, opacity: 0.9 }}
+              >
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }}>
+                  <path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                {t}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            gap: 26,
-            fontFamily: C.mono,
-            fontSize: 11,
-            fontWeight: 700,
-            color: C.faint,
-          }}
-        >
-          <span>50,000+ candidates</span>
-          <span>12 match signals</span>
+        <div style={{ fontSize: 13, opacity: 0.6 }}>
+          Questions? <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 3 }}>{SUPPORT_EMAIL}</a>
         </div>
       </div>
 
@@ -385,7 +218,7 @@ export default function AuthScreen({ onBack }) {
           alignItems: "center",
           justifyContent: "center",
           padding: "clamp(32px,5vw,64px)",
-          background: "var(--surface)",
+          background: "var(--lp-paper)",
         }}
       >
         <div
@@ -408,11 +241,8 @@ export default function AuthScreen({ onBack }) {
                 padding: 0,
                 background: "transparent",
                 border: "none",
-                fontFamily: C.mono,
-                fontSize: 12.5,
-                fontWeight: 700,
-                letterSpacing: ".1em",
-                textTransform: "uppercase",
+                fontSize: 14,
+                fontWeight: 600,
                 color: C.faint,
                 cursor: "pointer",
                 transition: "color .18s",
@@ -425,10 +255,10 @@ export default function AuthScreen({ onBack }) {
           <h1
             style={{
               fontFamily: C.display,
-              fontSize: 34,
+              fontSize: 38,
               lineHeight: 1.06,
-              letterSpacing: "-.035em",
-              fontWeight: 700,
+              letterSpacing: "-.03em",
+              fontWeight: 560,
               margin: 0,
               color: C.ink,
             }}
@@ -443,7 +273,7 @@ export default function AuthScreen({ onBack }) {
             {isForgot
               ? "Enter your account email and we'll send you a link to set a new password."
               : isSignup
-                ? "Start matching with roles built for you."
+                ? "Your first 7 days of Basic are free."
                 : "Log in to pick up where you left off."}
           </p>
 
@@ -615,15 +445,11 @@ export default function AuthScreen({ onBack }) {
             <button
               type="submit"
               disabled={loading}
-              className="v3-btn-dark"
+              className="lp-btn lp-btn-ink"
               style={{
-                background: "var(--inverse)",
-                border: "none",
-                borderRadius: 12,
+                width: "100%",
                 padding: 15,
                 fontSize: 15,
-                fontWeight: 700,
-                color: "var(--on-inverse)",
                 cursor: loading ? "default" : "pointer",
                 opacity: loading ? 0.65 : 1,
               }}

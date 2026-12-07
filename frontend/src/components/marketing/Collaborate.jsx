@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import SiteHeader from "./SiteHeader";
 import SiteFooter from "./SiteFooter";
+import { mailtoHref } from "./Contact";
+import { CONTACT_EMAIL } from "../../data/site";
 
 const ROLES = [
   [Smile, "Startup", "Early stage company looking for AI solutions"],
@@ -22,6 +24,8 @@ const REASONS = [
   ["Tailored Solutions", "Custom AI implementations designed specifically for your unique needs."],
   ["Proven Track Record", "Join 50+ organizations that have transformed with our AI solutions."],
 ];
+
+const asA = (role) => `${/^[aeiou]/i.test(role) ? "an" : "a"} ${role.toLowerCase()}`;
 
 export default function Collaborate({ home, enter, go }) {
   const [role, setRole] = useState(null);
@@ -71,6 +75,20 @@ export default function Collaborate({ home, enter, go }) {
           ))}
         </div>
 
+        <div className="mt-10 text-center">
+          <a
+            href={mailtoHref(
+              role ? `Collaboration enquiry: ${role}` : "Collaboration enquiry",
+              `Hello AIFAGen team,\n\nI'm reaching out as ${role ? asA(role) : "…"}. Here's what I have in mind:\n\n`,
+            )}
+            className="inline-flex items-center justify-center rounded-xl px-6 py-3.5 text-base font-semibold text-white btn-brand transition shadow-sm"
+          >
+            {role ? `Tell us about your project as ${asA(role)}` : "Tell us about your project"}
+          </a>
+          <p className="text-sm text-slate-500 mt-3">
+            Opens your email app, addressed to {CONTACT_EMAIL}. Or use the Contact page.
+          </p>
+        </div>
       </section>
 
       {/* WHY PARTNER */}

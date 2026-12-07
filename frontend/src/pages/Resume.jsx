@@ -13,7 +13,7 @@ import { matchHex } from "../utils/matchHex";
    download all still run through the existing services. */
 
 const R = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   clay: "#F43F5E",
   track: "var(--surface-3)",
   ink: "var(--ink)",
@@ -23,8 +23,8 @@ const R = {
   lineMid: "var(--line)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 export default function Resume() {
@@ -170,10 +170,8 @@ export default function Resume() {
 
   const kicker = {
     fontFamily: R.mono,
-    fontSize: 9.5,
+    fontSize: 12.5,
     fontWeight: 700,
-    letterSpacing: ".14em",
-    textTransform: "uppercase",
     color: R.faint,
   };
 
@@ -697,10 +695,8 @@ const asText = (v) =>
 
 function ImprovedDraft({ value }) {
   const label = {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: 700,
-    letterSpacing: ".12em",
-    textTransform: "uppercase",
     color: "var(--ink-3)",
     margin: "20px 0 8px",
   };
@@ -751,7 +747,7 @@ function ImprovedDraft({ value }) {
                 style={{
                   fontSize: 12,
                   fontWeight: 700,
-                  color: "#6D4AFF",
+                  color: "var(--brand)",
                   background: "var(--brand-wash)",
                   borderRadius: 999,
                   padding: "4px 10px",

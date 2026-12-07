@@ -10,7 +10,7 @@ import { SUPPORT_EMAIL } from "../data/site";
  */
 
 const B = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   clay: "#F43F5E",
   amber: "#F59E0B",
   emerald: "#22C55E",
@@ -20,8 +20,8 @@ const B = {
   body: "var(--ink-2)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 const STATUS_META = {
@@ -68,10 +68,8 @@ export default function Billing({ profile }) {
         <div
           style={{
             fontFamily: B.mono,
-            fontSize: 10,
+            fontSize: 12.5,
             fontWeight: 700,
-            letterSpacing: ".16em",
-            textTransform: "uppercase",
             color: B.faint,
           }}
         >
@@ -109,19 +107,6 @@ export default function Billing({ profile }) {
         }}
       >
         <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: -70,
-            right: -50,
-            width: 220,
-            height: 220,
-            borderRadius: "50%",
-            background: "rgba(109,74,255,.25)",
-            filter: "blur(10px)",
-          }}
-        />
-        <div
           style={{
             position: "relative",
             display: "flex",
@@ -137,10 +122,8 @@ export default function Billing({ profile }) {
                 alignItems: "center",
                 gap: 7,
                 fontFamily: B.mono,
-                fontSize: 10.5,
+                fontSize: 12.5,
                 fontWeight: 700,
-                letterSpacing: ".1em",
-                textTransform: "uppercase",
                 background: "rgba(255,255,255,.12)",
                 borderRadius: 20,
                 padding: "6px 12px",

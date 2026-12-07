@@ -7,9 +7,50 @@ import { validArea } from "../utils/profileFields.js";
 import { toAdminE164 } from "../utils/phone.js";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { ADMIN_SECTIONS, adminCan, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
+import staffRoutes from "./adminStaff.routes.js";
+import { clearStaffDirectory } from "../services/staff/directory.js";
+import { GROQ_DEFAULT_MODEL } from "../services/ai/groq.service.js";
+import supportRoutes from "./adminSupport.routes.js";
 
 // All routes here are mounted behind requireAuth + requireAdmin in app.js.
 const router = express.Router();
+
+// Every route below is checked against the admin's role and sections
+// (middleware/adminPermissions.js). Unlisted paths are super-admin only.
+router.use(requireAdminSection);
+
+// GET /api/admin/me — the signed-in admin's role and sections, so the
+// portal shows only what they can open.
+router.get("/me", (req, res) => {
+  res.json({
+    success: true,
+    admin: { user_id: req.user.id, email: req.user.email, ...req.admin },
+    sections: ADMIN_SECTIONS,
+  });
+});
+
+// Employees and attendance (adminStaff.routes.js), behind the same guard.
+router.use(staffRoutes);
+// Customer help chats (adminSupport.routes.js): the "support" section.
+router.use("/support", supportRoutes);
+
+// A staff account's sign-in (password, email) is guarded more tightly than a
+// customer's: an admin's only by a super admin, an employee's only by someone
+// who also manages employees. Returns an error message, or null if allowed.
+async function staffSignInGuard(req, userId) {
+  const [{ data: admin }, { data: employee }] = await Promise.all([
+    supabase.from("admins").select("user_id").eq("user_id", userId).maybeSingle(),
+    supabase.from("employees").select("user_id").eq("user_id", userId).maybeSingle(),
+  ]);
+  if (admin && req.admin?.role !== "super_admin") {
+    return "Only a super admin can change an admin's sign-in details.";
+  }
+  if (employee && !adminCan(req.admin, "employees")) {
+    return "Changing an employee's sign-in details needs the Employees section.";
+  }
+  return null;
+}
 
 // Matches frontend/src/utils/plan.js — two paid tiers, no free tier.
 const PLAN_VALUES = ["none", "basic", "premium"];
@@ -33,6 +74,8 @@ const isMissingTable = (msg = "") =>
 
 let auditTableMissing = false;
 async function logAudit(req, { action, targetType, targetId, detail }) {
+  // Adding or removing an admin changes who counts as staff (messages, meetings).
+  if (action.startsWith("admin.")) clearStaffDirectory();
   if (auditTableMissing) return;
   const { error } = await supabase.from("admin_audit_log").insert({
     actor_id: req.user?.id || null,
@@ -63,6 +106,37 @@ async function countRows(table, apply = (q) => q) {
   // legitimate zero. Treat null as the failure it is.
   if (count == null) throw new Error(`${table}: no count returned (does the table exist?)`);
   return count;
+}
+
+const jobCount = (apply) => countRows("jobs", apply).catch(() => null);
+
+// Per-source job counts in one grouped query (migration 0042):
+// Map(source -> { total, active, seen }) or null when the function isn't
+// there (e.g. a jobs database set up without it) or fails; callers then fall
+// back to counting source by source.
+async function jobSourceStats(since) {
+  const { data, error } = await jobsDb.rpc("admin_job_source_stats", { p_since: since });
+  if (error || !Array.isArray(data)) {
+    if (error) console.error("admin_job_source_stats failed, counting per source", error.message);
+    return null;
+  }
+  return new Map(data.map((r) => [r.source, { total: Number(r.total), active: Number(r.active), seen: Number(r.seen_since) }]));
+}
+
+// Runs fn over items with at most `size` running at once (a pool, so one
+// slow item doesn't hold up the rest). Counting jobs for ~50 sources all at
+// once made some counts hit the database's statement timeout.
+async function inBatches(items, size, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -106,15 +180,17 @@ router.get("/overview", async (req, res) => {
       countRows("profiles", activePlan("basic", "monthly")),
       countRows("profiles", activePlan("basic", "semiannual")),
       countRows("profiles", activePlan("premium", "semiannual")),
-      countRows("jobs", (q) => q.eq("is_active", true)),
-      countRows("jobs"),
-      countRows("jobs", (q) => q.gte("created_at", d1)),
+      // Job counts can time out while collectors are writing; they show as
+      // unknown (null) then, rather than failing the whole dashboard.
+      jobCount((q) => q.eq("is_active", true)),
+      jobCount(),
+      jobCount((q) => q.gte("created_at", d1)),
       countRows("internal_jobs"),
       // Deactivated rows are never removed by the retention policy (it keys on
       // expires_at / last_seen, not is_active), so they accumulate silently.
-      countRows("jobs", (q) => q.eq("is_active", false)),
+      jobCount((q) => q.eq("is_active", false)),
       // Stale enough that cleanup_old_jobs() would take them, if it ran.
-      countRows("jobs", (q) => q.lt("last_seen", isoDaysAgo(14))),
+      jobCount((q) => q.lt("last_seen", isoDaysAgo(14))),
       countRows("applications"),
       countRows("saved_jobs"),
       countRows("resumes"),
@@ -603,6 +679,8 @@ router.patch("/users/:id/details", async (req, res) => {
       return res.status(400).json({ success: false, message: "Enter a valid email address." });
     }
     if (next !== (before.email || "").toLowerCase()) {
+      const blocked = await staffSignInGuard(req, id);
+      if (blocked) return res.status(403).json({ success: false, code: "ADMIN_PERMISSION", message: blocked });
       const { error: authErr } = await supabase.auth.admin.updateUserById(id, {
         email: next,
         email_confirm: true,
@@ -668,6 +746,8 @@ router.post("/users/:id/password", async (req, res) => {
 
   const { data: profile } = await supabase.from("profiles").select("email").eq("id", id).maybeSingle();
   if (!profile) return res.status(404).json({ success: false, message: "User not found." });
+  const blocked = await staffSignInGuard(req, id);
+  if (blocked) return res.status(403).json({ success: false, code: "ADMIN_PERMISSION", message: blocked });
 
   if (sendResetEmail === true) {
     if (!profile.email) return res.status(400).json({ success: false, message: "This account has no email address." });
@@ -1160,14 +1240,16 @@ router.get("/collector-runs", async (req, res) => {
     if (!latestBySource.has(r.source)) latestBySource.set(r.source, r);
   }
   const since = isoDaysAgo(1);
-  const latest = await Promise.all(
-    [...latestBySource.values()].map(async (r) => {
-      if (r.source === "cleanupExpiredJobs") return r;
-      const seen24h = await countRows("jobs", (q) => q.eq("source", r.source).gte("last_seen", since));
-      const status = r.status === "ok" && seen24h === 0 ? "empty" : r.status;
-      return { ...r, seen24h, status };
-    }),
-  );
+  const stats = await jobSourceStats(since);
+  // A count that still fails is null (unknown) rather than failing the page.
+  const latest = await inBatches([...latestBySource.values()], 8, async (r) => {
+    if (r.source === "cleanupExpiredJobs") return r;
+    const seen24h = stats
+      ? (stats.get(r.source)?.seen ?? 0)
+      : await countRows("jobs", (q) => q.eq("source", r.source).gte("last_seen", since)).catch(() => null);
+    const status = r.status === "ok" && seen24h === 0 ? "empty" : r.status;
+    return { ...r, seen24h, status };
+  });
 
   // When the collectors stop entirely (e.g. GitHub refuses to start the
   // scheduled runs), no run rows are written at all, so the per-source
@@ -1230,24 +1312,35 @@ router.get("/jobs/sources", async (req, res) => {
   // that appear in the newest 1000 rows. collector_runs has exactly one row
   // per collector run and is small, so it's the reliable list of source names;
   // the newest slice of `jobs` then catches anything that never logged a run.
-  const [runs, recent] = await Promise.all([
+  // The grouped stats already list every source in jobs; the newest-jobs
+  // scan below is only needed when they're unavailable.
+  const [runs, stats] = await Promise.all([
     jobsDb.from("collector_runs").select("source").limit(1000),
-    jobsDb.from("jobs").select("source").order("created_at", { ascending: false }).limit(1000),
+    jobSourceStats(isoDaysAgo(1)),
   ]);
+  const recent = stats
+    ? { data: [] }
+    : await jobsDb.from("jobs").select("source").order("created_at", { ascending: false }).limit(1000);
   if (runs.error && recent.error) {
     return res.status(500).json({ success: false, message: runs.error.message });
   }
 
   const names = [
-    ...new Set([...(runs.data || []), ...(recent.data || [])].map((r) => r.source).filter(Boolean)),
+    ...new Set([...(runs.data || []), ...(recent.data || []), ...(stats ? [...stats.keys()].map((source) => ({ source })) : [])].map((r) => r.source).filter(Boolean)),
   ].sort();
-  const sources = await Promise.all(
-    names.map(async (name) => ({
-      source: name,
-      total: await countRows("jobs", (q) => q.eq("source", name)),
-      active: await countRows("jobs", (q) => q.eq("source", name).eq("is_active", true)),
-    })),
-  );
+  if (stats) {
+    return res.json({
+      success: true,
+      sources: names.map((name) => ({ source: name, total: stats.get(name)?.total ?? 0, active: stats.get(name)?.active ?? 0 })),
+    });
+  }
+  // A count that still fails is null (unknown) rather than failing the list.
+  const safeCount = (apply) => countRows("jobs", apply).catch(() => null);
+  const sources = await inBatches(names, 8, async (name) => ({
+    source: name,
+    total: await safeCount((q) => q.eq("source", name)),
+    active: await safeCount((q) => q.eq("source", name).eq("is_active", true)),
+  }));
 
   return res.json({ success: true, sources });
 });
@@ -1448,14 +1541,30 @@ router.get("/subscriptions/expiring", async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// GET/POST/DELETE /api/admin/admins — manage the allowlist without the SQL
-// editor. Adding an admin is itself audited.
+// Admin accounts and roles (super admins only: see adminPermissions.js).
+// A super admin reaches every section and manages admins; a sub-admin
+// ("admin") reaches only the sections in `permissions`.
 // ---------------------------------------------------------------------------
+const ADMIN_ROLES = ["super_admin", "admin"];
+
+async function adminRows() {
+  let { data, error } = await supabase.from("admins").select("user_id, created_at, role, permissions");
+  if (error && /role|permissions|column/i.test(error.message || "")) {
+    ({ data, error } = await supabase.from("admins").select("user_id, created_at"));
+  }
+  return { data: data || [], error };
+}
+
+async function superAdminCount() {
+  const { data } = await adminRows();
+  return data.filter((a) => (a.role || "super_admin") === "super_admin").length;
+}
+
 router.get("/admins", async (req, res) => {
-  const { data, error } = await supabase.from("admins").select("user_id, created_at");
+  const { data, error } = await adminRows();
   if (error) return res.status(500).json({ success: false, message: error.message });
 
-  const ids = (data || []).map((a) => a.user_id);
+  const ids = data.map((a) => a.user_id);
   let profiles = [];
   if (ids.length) {
     const { data: p } = await supabase.from("profiles").select("id, email, full_name").in("id", ids);
@@ -1465,9 +1574,12 @@ router.get("/admins", async (req, res) => {
 
   return res.json({
     success: true,
-    admins: (data || []).map((a) => ({
+    sections: ADMIN_SECTIONS,
+    admins: data.map((a) => ({
       user_id: a.user_id,
       created_at: a.created_at,
+      role: a.role || "super_admin",
+      permissions: a.permissions || [],
       email: byId[a.user_id]?.email || "(unknown)",
       full_name: byId[a.user_id]?.full_name || null,
       isSelf: a.user_id === req.user.id,
@@ -1478,9 +1590,10 @@ router.get("/admins", async (req, res) => {
 router.post("/admins", async (req, res) => {
   const email = (req.body?.email || "").trim().toLowerCase();
   if (!email) return res.status(400).json({ success: false, message: "email is required." });
+  const role = req.body?.role || "admin";
+  if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ success: false, message: "Unknown role." });
+  const permissions = role === "super_admin" ? [] : cleanPermissions(req.body?.permissions);
 
-  // Exact match: emails are stored lower-cased, and ilike would treat "_"
-  // (common in emails) as a wildcard and could pick a different account.
   const { data: profile } = await supabase
     .from("profiles")
     .select("id, email")
@@ -1494,7 +1607,7 @@ router.post("/admins", async (req, res) => {
     });
   }
 
-  const { error } = await supabase.from("admins").insert({ user_id: profile.id });
+  const { error } = await supabase.from("admins").insert({ user_id: profile.id, role, permissions });
   if (error) {
     if (/duplicate key/i.test(error.message)) {
       return res.status(409).json({ success: false, message: "That user is already an admin." });
@@ -1506,23 +1619,57 @@ router.post("/admins", async (req, res) => {
     action: "admin.grant",
     targetType: "admin",
     targetId: profile.id,
-    detail: { email: profile.email },
+    detail: { email: profile.email, role, permissions },
   });
 
-  return res.json({ success: true, admin: { user_id: profile.id, email: profile.email } });
+  return res.json({ success: true, admin: { user_id: profile.id, email: profile.email, role, permissions } });
+});
+
+// PATCH /api/admin/admins/:id — change an admin's role or sections.
+router.patch("/admins/:id", async (req, res) => {
+  const { id } = req.params;
+  const role = req.body?.role;
+  if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ success: false, message: "Unknown role." });
+  const permissions = role === "super_admin" ? [] : cleanPermissions(req.body?.permissions);
+
+  const { data: before } = await supabase.from("admins").select("role, permissions").eq("user_id", id).maybeSingle();
+  if (!before) return res.status(404).json({ success: false, message: "Not an admin." });
+
+  // Never leave the portal without a super admin, and don't let someone
+  // demote themselves by accident (another super admin can).
+  if ((before.role || "super_admin") === "super_admin" && role !== "super_admin") {
+    if (id === req.user.id) {
+      return res.status(400).json({ success: false, message: "You can't remove your own super admin role. Ask another super admin." });
+    }
+    if ((await superAdminCount()) <= 1) {
+      return res.status(400).json({ success: false, message: "Can't demote the last super admin." });
+    }
+  }
+
+  const { error } = await supabase.from("admins").update({ role, permissions }).eq("user_id", id);
+  if (error) return res.status(500).json({ success: false, message: error.message });
+
+  await logAudit(req, {
+    action: "admin.update",
+    targetType: "admin",
+    targetId: id,
+    detail: { before, after: { role, permissions } },
+  });
+
+  return res.json({ success: true, admin: { user_id: id, role, permissions } });
 });
 
 router.delete("/admins/:id", async (req, res) => {
   const { id } = req.params;
 
-  // Refuse to remove yourself, and refuse to empty the allowlist — either one
-  // locks everybody out of the portal with no way back in but the SQL editor.
+  // Refuse to remove yourself, and refuse to leave no super admin — either
+  // one locks everybody out with no way back in but the SQL editor.
   if (id === req.user.id) {
     return res.status(400).json({ success: false, message: "You can't remove your own admin access." });
   }
-  const remaining = await countRows("admins");
-  if (remaining <= 1) {
-    return res.status(400).json({ success: false, message: "Can't remove the last admin." });
+  const { data: target } = await supabase.from("admins").select("role").eq("user_id", id).maybeSingle();
+  if ((target?.role || "super_admin") === "super_admin" && (await superAdminCount()) <= 1) {
+    return res.status(400).json({ success: false, message: "Can't remove the last super admin." });
   }
 
   const { error } = await supabase.from("admins").delete().eq("user_id", id);
@@ -1627,7 +1774,7 @@ router.get("/system-health", async (req, res) => {
       name: "Groq",
       ok: present(process.env.GROQ_API_KEY),
       detail: present(process.env.GROQ_API_KEY)
-        ? `model: ${process.env.GROQ_MODEL || "meta-llama/llama-4-maverick-17b-128e-instruct (default)"}`
+        ? `model: ${process.env.GROQ_MODEL || `${GROQ_DEFAULT_MODEL} (default)`}`
         : "not set",
     },
     {

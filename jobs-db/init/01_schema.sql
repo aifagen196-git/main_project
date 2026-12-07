@@ -247,6 +247,21 @@ as $$
   select count(*)::integer from gone;
 $$;
 
+-- Per-source counts for the admin console (same as supabase migration 0042).
+create or replace function public.admin_job_source_stats(p_since timestamptz default now() - interval '1 day')
+returns table (source text, total bigint, active bigint, seen_since bigint)
+language sql
+stable
+set statement_timeout = '30s'
+as $$
+  select j.source,
+         count(*),
+         count(*) filter (where j.is_active),
+         count(*) filter (where j.last_seen >= p_since)
+  from public.jobs j
+  group by j.source;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Access: only service_role (PostgREST with the service key)
 -- ---------------------------------------------------------------------------

@@ -32,6 +32,12 @@ import paymentsRoutes from "./routes/payments.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import { razorpayWebhook } from "./routes/paymentsWebhook.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
+import chatRoutes from "./routes/chat.routes.js";
+import teamRoutes from "./routes/team.routes.js";
+import supportRoutes from "./routes/support.routes.js";
+import meetingsRoutes from "./routes/meetings.routes.js";
+import chatFilesRoutes from "./routes/chatFiles.routes.js";
+import { requireStaff } from "./middleware/requireStaff.js";
 
 const app = express();
 
@@ -148,9 +154,27 @@ app.use("/api/auth", sessionRateLimiter, authRoutes);
 const heavyWrites = (req, res, next) =>
   req.method === "GET" ? next() : heavyRateLimiter(req, res, next);
 
+// Private conversations, staff data and sign-in responses: never kept in a
+// browser, proxy or shared-computer cache.
+app.use(["/api/chat", "/api/chat-files", "/api/support", "/api/admin", "/api/team", "/api/meetings", "/api/auth"], (req, res, next) => {
+  res.set("Cache-Control", "no-store, private");
+  next();
+});
+
 app.use("/api/profile", requireAuth, apiRateLimiter, heavyWrites, profileRoutes);
 app.use("/api/payments", requireAuth, apiRateLimiter, requireVerified, paymentsRoutes);
 app.use("/api/admin", requireAuth, requireAdmin, adminRoutes);
+// Staff messaging (admin portal + employee portal; see chat.routes.js).
+app.use("/api/chat", requireAuth, apiRateLimiter, requireStaff, chatRoutes);
+// Chat attachment downloads (decrypted): the signed ticket is the permission.
+app.use("/api/chat-files", apiRateLimiter, chatFilesRoutes);
+// Staff meetings, Google Meet when configured (meetings.routes.js).
+app.use("/api/meetings", requireAuth, apiRateLimiter, requireStaff, meetingsRoutes);
+// Employee portal: own profile and attendance (team.routes.js).
+app.use("/api/team", requireAuth, apiRateLimiter, teamRoutes);
+// Customer help chat with the support team (support.routes.js). No plan
+// needed: people who can't pay or log in to features still need help.
+app.use("/api/support", requireAuth, apiRateLimiter, requireVerified, supportRoutes);
 
 app.use("/api/jobs", requireAuth, apiRateLimiter, requireVerified, requireActivePlan, jobsRoutes);
 app.use("/api/saved-jobs", requireAuth, apiRateLimiter, requireVerified, requireActivePlan, savedJobsRoutes);

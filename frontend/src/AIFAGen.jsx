@@ -19,6 +19,7 @@ import PrivacyPolicy from "./components/marketing/PrivacyPolicy";
 import Terms from "./components/marketing/Terms";
 import { isSubscribed } from "./utils/plan";
 import LandingPage from "./components/landing/LandingPage";
+import HelpChat from "./components/common/HelpChat";
 import { Loader2 } from "lucide-react";
 
 // The app's root: decides between the marketing site, sign-in, password
@@ -215,6 +216,9 @@ export default function AIFAGen() {
           }}
         />
       )}
+      {/* Help chat with the support team on every signed-in screen,
+          including the plan page. */}
+      {mode !== "marketing" && user && profile && !DEV_PREVIEW && <HelpChat profile={profile} />}
     </div>
   );
 }

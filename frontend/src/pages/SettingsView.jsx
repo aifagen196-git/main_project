@@ -28,7 +28,7 @@ import { SUPPORT_EMAIL } from "../data/site";
 // same CSS variables index.css defines — that way it follows the theme without
 // every style object needing a dark branch.
 const T = {
-  brand: "#6D4AFF",
+  brand: "var(--brand)",
   clay: "#F43F5E",
   ink: "var(--ink)",
   page: "var(--surface-2)",
@@ -42,8 +42,8 @@ const T = {
   lineSoft: "var(--line-soft)",
   muted: "var(--ink-2)",
   faint: "var(--ink-3)",
-  display: "'Bricolage Grotesque',sans-serif",
-  mono: "'JetBrains Mono',monospace",
+  display: "var(--font-display)",
+  mono: "var(--font-mono)",
 };
 
 export default function SettingsView({ profile, refresh }) {
@@ -171,10 +171,8 @@ export default function SettingsView({ profile, refresh }) {
 
   const fieldLabel = {
     fontFamily: T.mono,
-    fontSize: 9.5,
+    fontSize: 12.5,
     fontWeight: 700,
-    letterSpacing: ".14em",
-    textTransform: "uppercase",
     color: T.faint,
   };
 
@@ -207,10 +205,8 @@ export default function SettingsView({ profile, refresh }) {
         <div
           style={{
             fontFamily: T.mono,
-            fontSize: 10,
+            fontSize: 12.5,
             fontWeight: 700,
-            letterSpacing: ".16em",
-            textTransform: "uppercase",
             color: T.faint,
           }}
         >
@@ -282,8 +278,8 @@ export default function SettingsView({ profile, refresh }) {
                 position: "relative",
                 width: 104,
                 height: 104,
-                borderRadius: 26,
-                background: avatarUrl ? T.page : T.brand,
+                borderRadius: "50%",
+                background: avatarUrl ? T.page : T.inverse,
                 color: T.onInverse,
                 border: "none",
                 padding: 0,
@@ -705,10 +701,8 @@ export default function SettingsView({ profile, refresh }) {
             <div
               style={{
                 fontFamily: T.mono,
-                fontSize: 9.5,
+                fontSize: 12.5,
                 fontWeight: 700,
-                letterSpacing: ".14em",
-                textTransform: "uppercase",
                 color: T.faint,
               }}
             >
@@ -778,10 +772,8 @@ export default function SettingsView({ profile, refresh }) {
             <div
               style={{
                 fontFamily: T.mono,
-                fontSize: 9.5,
+                fontSize: 12.5,
                 fontWeight: 700,
-                letterSpacing: ".14em",
-                textTransform: "uppercase",
                 color: T.faint,
               }}
             >
