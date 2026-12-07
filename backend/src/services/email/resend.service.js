@@ -1,0 +1,69 @@
+// Sends the site's own emails (verification codes, password reset links)
+// through Resend's API, so none of them depend on Supabase's email sender.
+//
+// Env:
+//   RESEND_API_KEY  from resend.com → API Keys (server only)
+//   EMAIL_FROM      e.g. "AIFAGen <no-reply@aifagenlabs.com>"; the domain
+//                   must be verified in Resend (Domains → add the DNS records)
+
+const escapeHtml = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+export function emailConfigured() {
+  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+}
+
+export async function sendEmail({ to, subject, html, text }) {
+  if (!emailConfigured()) {
+    // Local development without a key: print instead of sending.
+    if (process.env.NODE_ENV !== "production") {
+      console.log(`[email not configured] to=${to} subject="${subject}"\n${text}`);
+      return { ok: true, dev: true };
+    }
+    console.error("Email not sent: RESEND_API_KEY / EMAIL_FROM are not set.");
+    return { ok: false };
+  }
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [to], subject, html, text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      console.error("Resend rejected an email", res.status, body?.name || "", body?.message || "");
+      return { ok: false };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error("Resend request failed", err.message);
+    return { ok: false };
+  }
+}
+
+const shell = (inner) => `<!doctype html><html><body style="margin:0;background:#f6f6f9;font-family:Arial,Helvetica,sans-serif;color:#16161d">
+<div style="max-width:480px;margin:0 auto;padding:32px 20px">
+<div style="font-weight:700;font-size:18px;margin-bottom:20px">AIFAGen</div>
+<div style="background:#fff;border:1px solid #e6e6ee;border-radius:12px;padding:28px">${inner}</div>
+<p style="font-size:12px;color:#8a8a99;margin-top:18px">If you didn't ask for this, you can ignore this email.</p>
+</div></body></html>`;
+
+export function verificationEmail(code) {
+  return {
+    subject: `${code} is your AIFAGen verification code`,
+    text: `Your AIFAGen verification code is ${code}. It expires in 15 minutes.\n\nIf you didn't ask for this, you can ignore this email.`,
+    html: shell(`<p style="margin:0 0 14px;font-size:15px">Enter this code to verify your email:</p>
+<div style="font-size:32px;font-weight:700;letter-spacing:8px;margin:8px 0 16px">${escapeHtml(code)}</div>
+<p style="margin:0;font-size:13px;color:#5a5a6b">It expires in 15 minutes.</p>`),
+  };
+}
+
+export function resetEmail(link) {
+  return {
+    subject: "Reset your AIFAGen password",
+    text: `Open this link to set a new password (it expires in 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email.`,
+    html: shell(`<p style="margin:0 0 18px;font-size:15px">Click the button to set a new password. The link expires in 1 hour.</p>
+<a href="${escapeHtml(link)}" style="display:inline-block;background:#16161d;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Set a new password</a>`),
+  };
+}

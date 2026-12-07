@@ -78,6 +78,8 @@ async function post(path, body, token) {
   if (!res.ok || data.success === false) {
     const err = new Error(data.message || "Something went wrong. Please try again.");
     err.status = res.status;
+    err.code = data.code;
+    err.data = data;
     throw err;
   }
   return data;
@@ -146,10 +148,23 @@ export const auth = {
   },
 
   // captchaToken: from the Turnstile widget on the form (see components/common/Turnstile.jsx).
+  // Returns { verify, email, emailSent, wait }: the account waits for the
+  // 6-digit code we email (see verifyEmail below).
   async signUp(email, password, data, captchaToken) {
-    const { session: next } = await post("/signup", { email, password, data, captchaToken });
-    // With email confirmation on there's no session until the link is clicked.
-    if (next) save(next, "SIGNED_IN");
+    const res = await post("/signup", { email, password, data, captchaToken });
+    if (res.session) save(res.session, "SIGNED_IN");
+    return res;
+  },
+
+  /** Emails a new verification code. Returns { wait } (seconds before another). */
+  async sendVerificationCode(email) {
+    return post("/verify/send", { email });
+  },
+
+  /** Checks the emailed code (with the password) and signs in. */
+  async verifyEmail(email, password, code) {
+    const { session: next } = await post("/verify", { email, password, code });
+    save(next, "SIGNED_IN");
     return next;
   },
 
