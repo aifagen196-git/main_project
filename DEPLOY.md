@@ -85,8 +85,8 @@ One release that adds: super admins and sub-admins with chosen sections, employe
 attendance, staff messages, the website's Help chat (customers talk to admins), and
 meetings. In this order:
 
-1. **Database:** migrations `0036` to `0041`. These were already run on the live database
-   on 2026-11-21 to 2026-11-26, so there is nothing to run unless the database was
+1. **Database:** migrations `0036` to `0043`. These were already run on the live database
+   on 2026-11-21 to 2026-12-08, so there is nothing to run unless the database was
    restored or replaced.
 2. **API:** release as usual (above). New settings:
    - `CHAT_ENCRYPTION_KEY` (**required**, see "Chat encryption" below)
@@ -135,6 +135,34 @@ Who can do what: a super admin can do everything. A sub-admin only opens the sec
 ticked for them, plus Messages and Meetings, which every admin has. Only a super admin
 can change another admin's password, email or two-step sign-in. Changing an employee's
 password or email also needs the Employees section.
+
+### Calls and announcements
+
+**Voice and video calls**
+- Staff can call each other from a chat, using the phone and camera buttons. A call can
+  have up to 4 people; use Meetings for bigger calls.
+- Audio and video go directly between the two devices, encrypted end to end. The API
+  only rings people and passes the connection details, which are stored encrypted and
+  deleted when the call ends.
+- Calls only work over **https**, because browsers block the microphone and camera on
+  plain http. The portal addresses already use https.
+- The first time, each person's browser asks for permission to use the microphone (and
+  camera, for video).
+- **A relay (TURN) server is optional.** Most connections work directly. A few strict
+  office or mobile networks block direct connections, and the call then shows "Can't
+  connect: network blocked". To fix that, add a TURN service, such as Cloudflare Calls
+  TURN or Metered (both have free tiers), and set these in the server `.env`:
+  - `TURN_URLS`
+  - `TURN_USERNAME`
+  - `TURN_CREDENTIAL`
+
+**Announcements**
+- Admins post them under Announcements, to Staff, Customers or Everyone. They can be
+  pinned, and can have a "show until" date.
+- Staff see a feed with an unread badge in both portals. Customers see a banner on the
+  website after they sign in.
+- Posting needs the "Post announcements" section for sub-admins. Super admins can always
+  post.
 
 ## Employee portal (team.aifagenlabs.com)
 

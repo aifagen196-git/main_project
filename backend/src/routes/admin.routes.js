@@ -1,5 +1,6 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
+import { manager as announcementsManager } from "./announcements.routes.js";
 import { jobsDb, dbFor } from "../config/jobsDb.js";
 import { listPayments, monthlyEquivalent } from "../services/payments/razorpay.service.js";
 import { invalidatePlanCache } from "../middleware/requireActivePlan.js";
@@ -34,6 +35,8 @@ router.get("/me", (req, res) => {
 router.use(staffRoutes);
 // Customer help chats (adminSupport.routes.js): the "support" section.
 router.use("/support", supportRoutes);
+// Announcements (announcements.routes.js): the "announcements" section.
+router.use("/announcements", announcementsManager);
 
 // A staff account's sign-in (password, email) is guarded more tightly than a
 // customer's: an admin's only by a super admin, an employee's only by someone

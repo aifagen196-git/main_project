@@ -19,6 +19,7 @@ import SettingsView from "../../pages/SettingsView";
 import Pricing from "../../pages/Pricing";
 import Billing from "../../pages/Billing";
 import PageErrorBoundary from "../common/PageErrorBoundary";
+import AnnouncementBanner from "../common/AnnouncementBanner";
 import { trialDaysLeft } from "../../utils/plan";
 import { Link } from "react-router-dom";
 
@@ -110,6 +111,7 @@ export default function AppShell({ profile, refresh, exit }) {
               {/* Not on the plan page itself: its "Choose a plan" link
                   leads there, and the page has its own trial wording. */}
               {pathname !== "/pricing" && <TrialBanner profile={profile} />}
+              <AnnouncementBanner />
               <Suspense
                 fallback={
                   <div className="flex justify-center py-20">

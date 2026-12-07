@@ -165,3 +165,24 @@ export function readTicket(ticket, now = Date.now()) {
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return 0;
   return Number(id);
 }
+
+/**
+ * A short signed token for `purpose` carrying `value` (letters, digits, - and :),
+ * valid for `seconds`. Used where a request can't carry the sign-in header,
+ * e.g. the "hang up" a closing page sends with navigator.sendBeacon.
+ */
+export function signToken(purpose, value, seconds) {
+  const exp = Math.floor(Date.now() / 1000) + seconds;
+  const payload = `${value}.${exp}`;
+  const sig = crypto.createHmac("sha256", ticketKey()).update(`${purpose}|${payload}`).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+/** The value inside a token from signToken, or null if forged or expired. */
+export function readToken(purpose, token) {
+  const m = /^([\w:-]{1,200})\.(\d{1,12})\.([\w-]{43})$/.exec(String(token || ""));
+  if (!m || Number(m[2]) < Math.floor(Date.now() / 1000)) return null;
+  const want = crypto.createHmac("sha256", ticketKey()).update(`${purpose}|${m[1]}.${m[2]}`).digest();
+  const got = Buffer.from(m[3], "base64url");
+  return got.length === want.length && crypto.timingSafeEqual(got, want) ? m[1] : null;
+}

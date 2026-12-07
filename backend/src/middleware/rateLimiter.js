@@ -29,6 +29,10 @@ export const apiRateLimiter = limiter(
   "Too many requests. Please slow down and try again in a minute.",
 );
 
+// Calls: polling about once a second while a call connects, then every few
+// seconds, plus batches of connection messages.
+export const callsRateLimiter = limiter(60 * 1000, 400, "Too many call requests. Please try again in a minute.");
+
 // Uploads and AI-backed actions cost real money per call.
 export const heavyRateLimiter = limiter(
   10 * 60 * 1000,
