@@ -11,6 +11,7 @@ import { requireVerified } from "./middleware/requireVerified.js";
 import { requireActivePlan } from "./middleware/requireActivePlan.js";
 import {
   apiRateLimiter,
+  callsRateLimiter,
   authRateLimiter,
   heavyRateLimiter,
   sessionRateLimiter,
@@ -37,6 +38,8 @@ import teamRoutes from "./routes/team.routes.js";
 import supportRoutes from "./routes/support.routes.js";
 import meetingsRoutes from "./routes/meetings.routes.js";
 import chatFilesRoutes from "./routes/chatFiles.routes.js";
+import callsRoutes, { beaconLeave } from "./routes/calls.routes.js";
+import { reader as announcementsRoutes } from "./routes/announcements.routes.js";
 import { requireStaff } from "./middleware/requireStaff.js";
 
 const app = express();
@@ -156,7 +159,7 @@ const heavyWrites = (req, res, next) =>
 
 // Private conversations, staff data and sign-in responses: never kept in a
 // browser, proxy or shared-computer cache.
-app.use(["/api/chat", "/api/chat-files", "/api/support", "/api/admin", "/api/team", "/api/meetings", "/api/auth"], (req, res, next) => {
+app.use(["/api/chat", "/api/chat-files", "/api/calls", "/api/announcements", "/api/support", "/api/admin", "/api/team", "/api/meetings", "/api/auth"], (req, res, next) => {
   res.set("Cache-Control", "no-store, private");
   next();
 });
@@ -166,6 +169,13 @@ app.use("/api/payments", requireAuth, apiRateLimiter, requireVerified, paymentsR
 app.use("/api/admin", requireAuth, requireAdmin, adminRoutes);
 // Staff messaging (admin portal + employee portal; see chat.routes.js).
 app.use("/api/chat", requireAuth, apiRateLimiter, requireStaff, chatRoutes);
+// Voice/video calls (calls.routes.js). Their own allowance: a call polls
+// about once a second while connecting.
+app.use("/api/calls", requireAuth, callsRateLimiter, requireStaff, callsRoutes);
+// A closing page hanging up (signed link; no sign-in header possible).
+app.post("/api/call-leave", beaconLeave);
+// Announcements for whoever is signed in (staff or customers).
+app.use("/api/announcements", requireAuth, apiRateLimiter, announcementsRoutes);
 // Chat attachment downloads (decrypted): the signed ticket is the permission.
 app.use("/api/chat-files", apiRateLimiter, chatFilesRoutes);
 // Staff meetings, Google Meet when configured (meetings.routes.js).
