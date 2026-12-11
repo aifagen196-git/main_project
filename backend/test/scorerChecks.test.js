@@ -53,6 +53,35 @@ test("no-sponsorship jobs are capped only for people who need a visa", () => {
   assert.equal(softCap(base, job), null);
 });
 
+test("the Settings choice overrides the resume's wording", () => {
+  // Resume says nothing; the customer says they need a visa.
+  assert.equal(candidateWorkStatus({ work_auth: "", work_status: "sponsorship" }), "sponsorship");
+  // Resume mentions OPT, but the customer has since got a green card.
+  assert.equal(candidateWorkStatus({ work_auth: "F-1 OPT", work_status: "permanent" }), "permanent");
+  // Unknown or empty values fall back to the resume.
+  assert.equal(candidateWorkStatus({ work_auth: "US Citizen", work_status: "bogus" }), "citizen");
+  assert.equal(candidateWorkStatus({ work_auth: "US Citizen", work_status: null }), "citizen");
+
+  const base = { role_family: "data-engineering", years: 4, seniority: "mid", skills: [] };
+  const noSponsor = { title: "Data Engineer", location: "Remote", work_auth_required: true };
+  assert.equal(softCap({ ...base, work_status: "sponsorship" }, noSponsor)?.cap, 45);
+  assert.equal(softCap({ ...base, work_auth: "H-1B", work_status: "authorized" }, noSponsor), null);
+
+  const clearance = { title: "DevSecOps Engineer - Active TS/SCI with CI Poly", location: "Chantilly, VA", country: "US" };
+  assert.match(gateJob({ ...base, role_family: "devops", work_status: "sponsorship" }, clearance) || "", /citizenship/);
+  assert.equal(gateJob({ ...base, role_family: "devops", work_status: "citizen" }, clearance), null);
+  assert.equal(softCap({ ...base, role_family: "devops", work_status: "citizen" }, clearance), null);
+});
+
+test("the work status setting changes nothing else in the score", () => {
+  const cand = { role_family: "data-analytics", years: 3, seniority: "mid", skills: ["sql", "tableau"], education_level: "bachelors" };
+  const job = { title: "Data Analyst", location: "Remote, United States", skills_required: ["sql"], description: "SQL and Tableau dashboards" };
+  const before = scoreMatch(cand, job);
+  const after = scoreMatch({ ...cand, work_status: "citizen" }, job);
+  assert.equal(after.score, before.score);
+  assert.deepEqual(after.breakdown, before.breakdown);
+});
+
 test("two seniority levels apart is capped", () => {
   const junior = { role_family: "ai-ml", years: 0, seniority: "junior", skills: [] };
   const cap = softCap(junior, { title: "Data Scientist, Senior", location: "Remote" });

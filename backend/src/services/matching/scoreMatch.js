@@ -63,7 +63,11 @@ function jobNoSponsorship(job = {}) {
   return w === true || w === "true";
 }
 // "citizen" | "permanent" | "sponsorship" | "authorized" | "" (unknown).
+// The customer's own choice in Settings (profiles.work_status, copied onto the
+// candidate as work_status) wins over whatever the resume text suggests.
+export const WORK_STATUSES = ["citizen", "permanent", "authorized", "sponsorship"];
 export function candidateWorkStatus(candidate = {}) {
+  if (WORK_STATUSES.includes(candidate.work_status)) return candidate.work_status;
   const t = String(candidate.work_auth || "").toLowerCase();
   if (/\bnon[- ]?(us |u\.s\. )?citizen/.test(t)) {
     // falls through to the visa checks below

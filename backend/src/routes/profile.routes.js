@@ -2,6 +2,8 @@ import express from "express";
 import multer from "multer";
 import { supabase } from "../config/supabase.js";
 import { dbError } from "../utils/dbError.js";
+import { WORK_STATUSES } from "../services/matching/scoreMatch.js";
+import { invalidateMatches } from "../services/jobs/matching.service.js";
 
 const router = express.Router();
 
@@ -49,6 +51,14 @@ router.patch("/", async (req, res) => {
     }
     update[key] = v == null ? null : v.trim().slice(0, key === "headline" ? 160 : 100);
   }
+  // Work authorization: one of WORK_STATUSES, or null/"" for "not set".
+  if ("work_status" in req.body) {
+    const v = req.body.work_status;
+    if (v != null && v !== "" && !WORK_STATUSES.includes(v)) {
+      return res.status(400).json({ success: false, message: "Choose a valid work authorization." });
+    }
+    update.work_status = v || null;
+  }
   if (Object.keys(update).length === 0) {
     return res.status(400).json({ success: false, message: "No editable fields provided." });
   }
@@ -61,6 +71,8 @@ router.patch("/", async (req, res) => {
     .single();
 
   if (error) return dbError(res, error);
+  // Matches are cached per user; recompute with the new visa rules.
+  if ("work_status" in update) invalidateMatches(req.user.id);
   return res.json({ success: true, profile: withAccountState(data, req.user) });
 });
 
