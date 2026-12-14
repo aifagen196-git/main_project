@@ -5,8 +5,8 @@ import { CONTACT_EMAIL, PHONE, PHONE_HREF, LOCATIONS, SOCIAL_LINKS } from "../..
 const SOCIAL_ICONS = { LinkedIn: Linkedin, Twitter, Instagram };
 
 const LINK_COLUMNS = [
-  ["Company", [["About Us", "about"], ["Collaborate", "collaborate"], ["Terms & Conditions", "terms"]]],
-  ["Connect", [["Services", "services"], ["Partners", "partners"], ["Privacy Policy", "privacy"], ["Contact", "contact"]]],
+  ["Company", [["About Us", "about"], ["Terms & Conditions", "terms"]]],
+  ["Connect", [["Privacy Policy", "privacy"], ["Contact", "contact"]]],
 ];
 
 const PILL = "inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1.5";
