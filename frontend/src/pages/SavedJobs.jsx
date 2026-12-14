@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
 import { matchHex } from "../utils/matchHex";
-import { formatCompany, formatSalary } from "../utils/jobDisplay";
+import { displayCompany, companyInitial, formatSalary } from "../utils/jobDisplay";
 import { safeUrl } from "../utils/safeUrl";
 import { getSavedJobs } from "../services/savedJobs";
 
@@ -176,7 +176,7 @@ export default function SavedJobs({ saved, toggle }) {
                       flexShrink: 0,
                     }}
                   >
-                    {(j.company || "?").trim().charAt(0).toUpperCase() || "?"}
+                    {companyInitial(j.company)}
                   </div>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div
@@ -190,7 +190,7 @@ export default function SavedJobs({ saved, toggle }) {
                       {j.title}
                     </div>
                     <div style={{ fontSize: 12.5, color: S.muted, marginTop: 2 }}>
-                      {formatCompany(j.company)}
+                      {displayCompany(j.company)}
                     </div>
                   </div>
                   <div

@@ -9,6 +9,7 @@ import {
   updateApplicationStatus,
   APPLICATION_STATUSES,
 } from "../services/applications";
+import { displayCompany, companyInitial } from "../utils/jobDisplay";
 
 /* Presentation is an exact port of the "AIFAGen v3" tracker screen. The status
    dot and colour the spec computes per row are surfaced here as a read-only
@@ -102,7 +103,7 @@ export default function Applications() {
 
   async function remove(id) {
     const target = apps.find((x) => x.id === id);
-    const label = target ? `${target.role} at ${target.company}` : "this application";
+    const label = target ? `${target.role} at ${displayCompany(target.company)}` : "this application";
     if (!window.confirm(`Remove ${label} from your tracker?`)) return;
     const prev = apps;
     setApps((a) => a.filter((x) => x.id !== id));
@@ -635,7 +636,7 @@ export default function Applications() {
                     flexShrink: 0,
                   }}
                 >
-                  {(a.company || "?").trim().charAt(0).toUpperCase() || "?"}
+                  {companyInitial(a.company)}
                 </div>
 
                 <div style={{ minWidth: 150, flex: 1 }}>
@@ -643,7 +644,7 @@ export default function Applications() {
                     {a.role}
                   </div>
                   <div style={{ fontSize: 12.5, color: A.muted, marginTop: 2 }}>
-                    {a.company}
+                    {displayCompany(a.company)}
                   </div>
                 </div>
 
@@ -923,11 +924,11 @@ export default function Applications() {
                             color: A.ink, flexShrink: 0,
                           }}
                         >
-                          {(a.company || "?").trim().charAt(0).toUpperCase() || "?"}
+                          {companyInitial(a.company)}
                         </div>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontSize: 13, fontWeight: 700, color: A.ink }}>{a.role}</div>
-                          <div style={{ fontSize: 11.5, color: A.muted, marginTop: 1 }}>{a.company}</div>
+                          <div style={{ fontSize: 11.5, color: A.muted, marginTop: 1 }}>{displayCompany(a.company)}</div>
                         </div>
                         <button
                           onClick={() => remove(a.id)}

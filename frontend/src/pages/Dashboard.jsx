@@ -7,7 +7,7 @@ import { getMatchedJobs } from "../services/matching";
 import { getLatestResume } from "../services/resume";
 import { getSavedJobIds } from "../services/savedJobs";
 import { matchHex } from "../utils/matchHex";
-import { formatCompany } from "../utils/jobDisplay";
+import { displayCompany, companyInitial } from "../utils/jobDisplay";
 import { useCountUp } from "../hooks/useCountUp";
 
 /* A number that rolls up from 0 when it first arrives; "--" while loading. */
@@ -81,9 +81,7 @@ function getProfileStrength(profile, latestResume) {
   return { score: Math.round((earned / total) * 100), nextStep };
 }
 
-function jobInitial(company = "") {
-  return String(company || "?").trim().slice(0, 1).toUpperCase() || "?";
-}
+const jobInitial = companyInitial;
 
 export default function Dashboard({ profile }) {
   const navigate = useNavigate();
@@ -567,7 +565,7 @@ export default function Dashboard({ profile }) {
                           textOverflow: "ellipsis",
                         }}
                       >
-                        {formatCompany(job.company)}
+                        {displayCompany(job.company)}
                         {job.location ? ` · ${job.location}` : ""}
                       </div>
                     </div>
