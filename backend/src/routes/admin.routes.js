@@ -171,6 +171,7 @@ router.get("/overview", async (req, res) => {
       jobsLive, jobsTotal, jobs24h, internalJobs, jobsInactive, jobsStale,
       applications, savedJobs, resumes,
       aiCalls30d,
+      sourceStats, recentSignups, runsResult,
     ] = await Promise.all([
       countRows("profiles"),
       countRows("profiles", (q) => q.gte("created_at", d7)),
@@ -187,8 +188,10 @@ router.get("/overview", async (req, res) => {
       countRows("profiles", activePlan("premium", "semiannual")),
       // Job counts can time out while collectors are writing; they show as
       // unknown (null) then, rather than failing the whole dashboard.
-      jobCount((q) => q.eq("is_active", true)),
-      jobCount(),
+      // Live and total come from one grouped index-only scan (migration
+      // 0042) below; these two exact counts took 1.5-1.8 s each.
+      null,
+      null,
       jobCount((q) => q.gte("created_at", d1)),
       countRows("internal_jobs"),
       // Deactivated rows are never removed by the retention policy (it keys on
@@ -200,7 +203,26 @@ router.get("/overview", async (req, res) => {
       countRows("saved_jobs"),
       countRows("resumes"),
       countRows("ai_usage", (q) => q.gte("used_at", d30)),
+      jobSourceStats(d1),
+      supabase.from("profiles").select("created_at").gte("created_at", d30).limit(10000),
+      jobsDb
+        .from("collector_runs")
+        .select("source, started_at, success, saved")
+        .order("started_at", { ascending: false })
+        .limit(500),
     ]);
+    let liveJobs = jobsLive;
+    let totalJobs = jobsTotal;
+    if (sourceStats) {
+      liveJobs = 0;
+      totalJobs = 0;
+      for (const v of sourceStats.values()) {
+        liveJobs += v.active;
+        totalJobs += v.total;
+      }
+    } else {
+      [liveJobs, totalJobs] = await Promise.all([jobCount((q) => q.eq("is_active", true)), jobCount()]);
+    }
 
     // MRR from what each active subscription is actually worth per month.
     const mrr =
@@ -209,11 +231,7 @@ router.get("/overview", async (req, res) => {
       premiumSemi * monthlyEquivalent("premium", "semiannual");
 
     // Signups per day (30d) for the trend chart.
-    const { data: recent } = await supabase
-      .from("profiles")
-      .select("created_at")
-      .gte("created_at", d30)
-      .limit(10000);
+    const recent = recentSignups.data;
     const byDay = new Map();
     for (const r of recent || []) {
       const k = r.created_at.slice(0, 10);
@@ -222,11 +240,7 @@ router.get("/overview", async (req, res) => {
     const signupTrend = [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, count]) => ({ date, count }));
 
     // Collector health — latest run per source, and which of those failed.
-    const { data: runs } = await jobsDb
-      .from("collector_runs")
-      .select("source, started_at, success, saved")
-      .order("started_at", { ascending: false })
-      .limit(500);
+    const runs = runsResult.data;
     const latest = new Map();
     for (const r of runs || []) if (!latest.has(r.source)) latest.set(r.source, r);
     const latestRuns = [...latest.values()];
@@ -249,7 +263,7 @@ router.get("/overview", async (req, res) => {
         arr: Math.round(mrr * 12),
         currency: process.env.RAZORPAY_CURRENCY || "USD",
       },
-      content: { jobsLive, jobsTotal, jobs24h, internalJobs, jobsInactive, jobsStale },
+      content: { jobsLive: liveJobs, jobsTotal: totalJobs, jobs24h, internalJobs, jobsInactive, jobsStale },
       engagement: { applications, savedJobs, resumes, aiCalls30d },
       collectors: {
         sources: latestRuns.length,
