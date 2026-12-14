@@ -9,10 +9,12 @@ export function useProfile(user) {
   const [loading, setLoading] = useState(!DEV_PREVIEW)
   const [error, setError] = useState(null)
 
-  const refresh = useCallback(async () => {
+  // { quiet: true } updates the profile without the full-page loader, so the
+  // screen that asked (e.g. a Settings card) keeps its own state.
+  const refresh = useCallback(async ({ quiet = false } = {}) => {
     if (!user) return
     setError(null)
-    setLoading(true)
+    if (!quiet) setLoading(true)
     try {
       const data = await getProfile(user.id)
       setProfile(data)

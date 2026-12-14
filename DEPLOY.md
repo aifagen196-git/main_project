@@ -87,7 +87,8 @@ meetings. In this order:
 
 1. **Database:** migrations `0036` to `0043`. These were already run on the live database
    on 2026-11-21 to 2026-12-08, so there is nothing to run unless the database was
-   restored or replaced.
+   restored or replaced. Migration `0044` (work authorization in Settings) must be
+   run before the API that uses it is released.
 2. **API:** release as usual (above). New settings:
    - `CHAT_ENCRYPTION_KEY` (**required**, see "Chat encryption" below)
    - optional: `TEAM_PORTAL_URL`, `API_PUBLIC_URL`, and the two Google settings in the

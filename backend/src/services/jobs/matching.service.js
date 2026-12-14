@@ -65,14 +65,22 @@ const cache = new Map(); // userId -> { jobs, expiresAt }
 // role_family, preferred_location forcing open_to_relocate=false) changed
 // ranking behaviour, and match accuracy takes priority over that feature.
 // Re-wire it only with a test that relevant jobs still outrank irrelevant ones.
+//
+// One narrow exception: work authorization (Settings → Work authorization,
+// profiles.work_status). It only decides the visa/clearance rules in
+// scoreMatch.js (candidateWorkStatus); it never touches role, skills or
+// location, so ranking otherwise stays exactly as the resume makes it.
 async function getCandidateProfile(userId) {
-  const { data } = await supabase
-    .from("resumes")
-    .select("id, profile, extracted_skills, extracted_text, embedding")
-    .eq("user_id", userId)
-    .order("uploaded_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [{ data }, { data: owner }] = await Promise.all([
+    supabase
+      .from("resumes")
+      .select("id, profile, extracted_skills, extracted_text, embedding")
+      .eq("user_id", userId)
+      .order("uploaded_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.from("profiles").select("work_status").eq("id", userId).maybeSingle(),
+  ]);
 
   const profile =
     data?.profile && typeof data.profile === "object"
@@ -126,6 +134,9 @@ async function getCandidateProfile(userId) {
   if (!profile.seniority || profile.seniority === "mid") {
     profile.seniority = inferCandidateSeniority(data?.extracted_text || "", profile.years);
   }
+
+  // Before migration 0044 the column doesn't exist and owner is null: unset.
+  profile.work_status = owner?.work_status || null;
 
   // Carried for the semantic stage (non-enumerable-ish, stripped before UI).
   profile.__resume_id = data?.id || null;

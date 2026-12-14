@@ -226,8 +226,9 @@ export default function SettingsView({ profile, refresh }) {
           Your account
         </h1>
         <p style={{ margin: "9px 0 0", fontSize: 15, color: T.muted }}>
-          Your details, password and theme. Job matches come from your
-          resume — upload a new one on the Resume screen to change them.
+          Your details, work authorization, password and theme. Job matches
+          come from your resume — upload a new one on the Resume screen to
+          change them.
         </p>
       </div>
 
@@ -499,6 +500,8 @@ export default function SettingsView({ profile, refresh }) {
             )}
           </div>
         </div>
+
+        <WorkStatusCard profile={profile} refresh={refresh} h2Style={h2Style} />
 
         {/* ---------------- SECURITY ---------------- */}
         <div
@@ -811,6 +814,108 @@ export default function SettingsView({ profile, refresh }) {
             </button>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+const WORK_OPTIONS = [
+  { id: "citizen", label: "US citizen", hint: "Can hold a security clearance" },
+  { id: "permanent", label: "Green card", hint: "Permanent resident" },
+  { id: "authorized", label: "Authorized to work", hint: "No sponsorship needed" },
+  { id: "sponsorship", label: "Need sponsorship", hint: "H-1B, OPT, F-1 and similar" },
+  { id: "", label: "Not set", hint: "Use what my resume says" },
+];
+
+/** Work authorization. Saved on click (profiles.work_status); the matcher uses
+ *  it to rank jobs that won't sponsor visas or need a clearance. */
+function WorkStatusCard({ profile, refresh, h2Style }) {
+  const [value, setValue] = useState(profile?.work_status || "");
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function choose(id) {
+    if (busy || id === value) return;
+    const prev = value;
+    setValue(id);
+    setSaved(false);
+    setErr("");
+    setBusy(true);
+    try {
+      await updateProfile(profile.id, { work_status: id || null });
+      setSaved(true);
+      await refresh?.({ quiet: true });
+    } catch (e) {
+      setValue(prev);
+      setErr(e.message || "Could not save.");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div
+      style={{
+        minWidth: 0,
+        background: T.surface,
+        border: `1px solid ${T.line}`,
+        borderRadius: 20,
+        padding: 26,
+        boxShadow: "0 1px 2px rgba(15,23,42,.04)",
+        animation: "riseIn .6s cubic-bezier(.2,.7,.2,1) .1s both",
+      }}
+    >
+      <h2 style={h2Style}>Work authorization</h2>
+      <p style={{ margin: "6px 0 0", fontSize: 13.5, color: T.muted }}>
+        Most resumes don't say this, so tell us here. Jobs that won't sponsor a
+        visa, or that need a security clearance, are ranked to match.
+      </p>
+
+      <div
+        role="radiogroup"
+        aria-label="Work authorization"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))",
+          gap: 10,
+          marginTop: 18,
+        }}
+      >
+        {WORK_OPTIONS.map((opt) => {
+          const on = value === opt.id;
+          return (
+            <button
+              key={opt.id || "unset"}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={busy}
+              onClick={() => choose(opt.id)}
+              style={{
+                textAlign: "left",
+                cursor: busy ? "default" : "pointer",
+                background: on ? "var(--brand-wash)" : T.page,
+                border: `1.5px solid ${on ? T.brand : T.line}`,
+                borderRadius: 14,
+                padding: "12px 14px",
+                transition: "background .18s, border-color .18s",
+              }}
+            >
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: on ? T.brand : T.ink }}>
+                {opt.label}
+              </div>
+              <div style={{ fontSize: 12, color: T.faint, marginTop: 2 }}>{opt.hint}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ minHeight: 18, marginTop: 12, fontSize: 13 }} aria-live="polite">
+        {busy && <span style={{ color: T.muted }}>Saving…</span>}
+        {!busy && saved && (
+          <span style={{ fontWeight: 700, color: T.brand }}>Saved ✓ Your matches will update.</span>
+        )}
+        {err && <span style={{ color: T.clay }}>{err}</span>}
       </div>
     </div>
   );
