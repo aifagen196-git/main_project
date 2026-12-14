@@ -5,7 +5,7 @@ import { CONTACT_EMAIL, PHONE, PHONE_HREF, LOCATIONS, SOCIAL_LINKS } from "../..
 const SOCIAL_ICONS = { LinkedIn: Linkedin, Twitter, Instagram };
 
 const LINK_COLUMNS = [
-  ["Company", [["About Us", "about"], ["Careers", "caseStudies"], ["Collaborate", "collaborate"], ["Terms & Conditions", "terms"]]],
+  ["Company", [["About Us", "about"], ["Collaborate", "collaborate"], ["Terms & Conditions", "terms"]]],
   ["Connect", [["Services", "services"], ["Partners", "partners"], ["Privacy Policy", "privacy"], ["Contact", "contact"]]],
 ];
 
