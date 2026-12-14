@@ -12,6 +12,7 @@ import { tokenClaims } from "../utils/sessionClaims.js";
 import { clientIp, mfaAccountLimiter, passwordChangeLimiter } from "../middleware/rateLimiter.js";
 import { turnstileSiteKey } from "../utils/turnstile.js";
 import { listSessions, endSessions, deviceUserAgent } from "../services/auth/sessions.js";
+import { isBanError, sendSuspended } from "../utils/suspension.js";
 
 // Sign-in goes through the backend so the browser never loads the Supabase
 // client, URL or key — it only ever talks to this API.
@@ -175,6 +176,7 @@ router.post("/login", async (req, res) => {
     return res.status(400).json({ success: false, message: "Email and password are required." });
   }
   const { data, error } = await authClient(req).auth.signInWithPassword({ email, password });
+  if (isBanError(error)) return sendSuspended(res);
   if (error) return fail(res, error, "Could not log in.");
   return res.json({ success: true, session: publicSession(data.session) });
 });
@@ -183,6 +185,7 @@ router.post("/refresh", async (req, res) => {
   const refresh_token = str(req.body?.refresh_token, 500);
   if (!refresh_token) return res.status(400).json({ success: false, message: "Missing refresh token." });
   const { data, error } = await authClient(req).auth.refreshSession({ refresh_token });
+  if (isBanError(error)) return sendSuspended(res);
   if (error || !data.session) {
     return res.status(401).json({ success: false, message: "Session expired. Please log in again." });
   }

@@ -1,3 +1,4 @@
+import { SUSPENDED_CODE, reportSuspended } from "./suspension";
 /* Session handling for the browser, backed by the backend's /api/auth routes.
  *
  * The site deliberately doesn't load the Supabase client: no Supabase URL or
@@ -78,6 +79,12 @@ async function post(path, body, token) {
   if (!res.ok || data.success === false) {
     const err = new Error(data.message || "Something went wrong. Please try again.");
     err.status = res.status;
+    if (data.code === SUSPENDED_CODE) {
+      // Suspended by an admin: drop any stored session and show the notice.
+      err.code = SUSPENDED_CODE;
+      if (session) save(null, "SIGNED_OUT");
+      reportSuspended();
+    }
     throw err;
   }
   return data;

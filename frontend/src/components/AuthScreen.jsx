@@ -125,7 +125,8 @@ export default function AuthScreen({ onBack }) {
         await signIn(email.trim(), password, captcha);
       }
     } catch (err) {
-      setError(friendlyAuthError(err));
+      // A suspended account gets the suspended notice (SuspendedNotice), not a form error.
+      if (err.code !== "ACCOUNT_SUSPENDED") setError(friendlyAuthError(err));
     } finally {
       setLoading(false);
       // Each token works once: get a fresh one for the next try.

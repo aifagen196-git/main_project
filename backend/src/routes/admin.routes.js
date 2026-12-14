@@ -13,6 +13,8 @@ import staffRoutes from "./adminStaff.routes.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
 import { GROQ_DEFAULT_MODEL } from "../services/ai/groq.service.js";
 import supportRoutes from "./adminSupport.routes.js";
+import { dbError } from "../utils/dbError.js";
+import { removeChatFiles } from "../services/chat/files.js";
 
 // All routes here are mounted behind requireAuth + requireAdmin in app.js.
 const router = express.Router();
@@ -547,9 +549,11 @@ router.get("/users", async (req, res) => {
     }
   }
 
-  const users = (profiles || []).map((p) => ({
+  const suspensions = await Promise.all(userIds.map((uid) => suspensionOf(uid)));
+  const users = (profiles || []).map((p, i) => ({
     ...p,
     aiUsage30d: usageByUser[p.id] || 0,
+    suspended: suspensions[i],
   }));
 
   return res.json({
@@ -791,6 +795,195 @@ router.post("/users/:id/password", async (req, res) => {
     targetType: "user",
     targetId: id,
     detail: { targetEmail: profile.email, reason: why },
+  });
+  return res.json({ success: true });
+});
+
+// ---------------------------------------------------------------------------
+// Suspend / unsuspend a customer (admins with the Users section).
+//
+// Suspending bans the account in Supabase Auth, which refuses its sign-in,
+// token refresh and every API call (code user_banned; the API answers
+// ACCOUNT_SUSPENDED and the site shows a "your account is suspended" notice),
+// at once, including tabs that are already open. Nothing is deleted: unsuspending lifts the ban
+// and the customer signs in again as before. Who, when and why are kept on
+// the account (app_metadata) and in the audit log. Staff accounts are refused.
+// ---------------------------------------------------------------------------
+const SUSPEND_FOR = "876000h"; // 100 years: until an admin lifts it
+
+/** { at, reason, by } when the account is suspended, else null. */
+async function suspensionOf(userId) {
+  const { data, error } = await supabase.auth.admin.getUserById(userId);
+  if (error || !data?.user) return null;
+  const until = data.user.banned_until ? new Date(data.user.banned_until) : null;
+  if (!until || until <= new Date()) return null;
+  const m = data.user.app_metadata || {};
+  return { at: m.suspended_at || null, reason: m.suspended_reason || null, by: m.suspended_by || null };
+}
+
+async function customerForStatusChange(req, res) {
+  const { id } = req.params;
+  if (id === req.user.id) {
+    res.status(400).json({ success: false, message: "You can't suspend your own account." });
+    return null;
+  }
+  const [{ data: isAdmin }, { data: isEmployee }, { data: profile, error }] = await Promise.all([
+    supabase.from("admins").select("user_id").eq("user_id", id).maybeSingle(),
+    supabase.from("employees").select("user_id").eq("user_id", id).maybeSingle(),
+    supabase.from("profiles").select("id, email, full_name").eq("id", id).maybeSingle(),
+  ]);
+  if (isAdmin || isEmployee) {
+    res.status(400).json({ success: false, message: "This is a staff account. Manage it under Employees or Admins instead." });
+    return null;
+  }
+  if (error) {
+    dbError(res, error);
+    return null;
+  }
+  if (!profile) {
+    res.status(404).json({ success: false, message: "Customer not found." });
+    return null;
+  }
+  return profile;
+}
+
+router.post("/users/:id/suspend", async (req, res) => {
+  const profile = await customerForStatusChange(req, res);
+  if (!profile) return;
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) : "";
+  const { error } = await supabase.auth.admin.updateUserById(profile.id, {
+    ban_duration: SUSPEND_FOR,
+    app_metadata: { suspended_at: new Date().toISOString(), suspended_reason: reason || null, suspended_by: req.user.email || null },
+  });
+  if (error) return res.status(502).json({ success: false, message: "The account could not be suspended." });
+  // Sessions are deliberately NOT ended: the ban already refuses every call
+  // and refresh with user_banned, so an open tab gets ACCOUNT_SUSPENDED and
+  // shows the notice at once. Ending them would turn that into a plain
+  // "session expired" and the notice would only appear at the next sign-in.
+  invalidatePlanCache(profile.id);
+  await logAudit(req, {
+    action: "user.suspend",
+    targetType: "user",
+    targetId: profile.id,
+    detail: { targetEmail: profile.email, reason: reason || null },
+  });
+  return res.json({ success: true, suspended: await suspensionOf(profile.id) });
+});
+
+router.post("/users/:id/unsuspend", async (req, res) => {
+  const profile = await customerForStatusChange(req, res);
+  if (!profile) return;
+  const { error } = await supabase.auth.admin.updateUserById(profile.id, {
+    ban_duration: "none",
+    app_metadata: { suspended_at: null, suspended_reason: null, suspended_by: null },
+  });
+  if (error) return res.status(502).json({ success: false, message: "The suspension could not be lifted." });
+  await logAudit(req, {
+    action: "user.unsuspend",
+    targetType: "user",
+    targetId: profile.id,
+    detail: { targetEmail: profile.email },
+  });
+  return res.json({ success: true, suspended: null });
+});
+
+// ---------------------------------------------------------------------------
+// DELETE /api/admin/users/:id — permanently delete a customer account.
+//
+// Super admins only, and the admin must type the customer's email to confirm.
+// Staff accounts are refused (remove those under Employees / Admins).
+// Deleting the auth user cascades in the database to the profile, resumes,
+// saved jobs, applications, AI usage, support chat and its messages. Records
+// the business must keep stay, with the link to the person cleared:
+// manual_payments (payer name/email/phone are on the row), trial_claims (so a
+// new account on the same phone gets no second free trial) and the audit log.
+// Files in storage are not covered by the cascade, so they're removed first.
+// ---------------------------------------------------------------------------
+router.delete("/users/:id", async (req, res) => {
+  const { id } = req.params;
+  const { confirmEmail, reason } = req.body || {};
+  const why = typeof reason === "string" ? reason.trim().slice(0, 500) || null : null;
+
+  if (req.admin?.role !== "super_admin") {
+    return res.status(403).json({ success: false, code: "ADMIN_PERMISSION", message: "Only a super admin can delete a customer." });
+  }
+  if (id === req.user.id) {
+    return res.status(400).json({ success: false, message: "You can't delete your own account here." });
+  }
+
+  const [{ data: isAdmin }, { data: isEmployee }] = await Promise.all([
+    supabase.from("admins").select("user_id").eq("user_id", id).maybeSingle(),
+    supabase.from("employees").select("user_id").eq("user_id", id).maybeSingle(),
+  ]);
+  if (isAdmin || isEmployee) {
+    return res.status(400).json({
+      success: false,
+      message: "This is a staff account. Remove it under Employees or Admins instead.",
+    });
+  }
+
+  const { data: profile, error: pErr } = await supabase
+    .from("profiles")
+    .select("id, email, full_name, plan, subscription_status, current_period_end")
+    .eq("id", id)
+    .maybeSingle();
+  if (pErr) return dbError(res, pErr);
+  if (!profile) return res.status(404).json({ success: false, message: "Customer not found." });
+
+  const typed = String(confirmEmail || "").trim().toLowerCase();
+  if (!typed || typed !== String(profile.email || "").trim().toLowerCase()) {
+    return res.status(400).json({ success: false, message: "Type the customer's email address exactly to confirm." });
+  }
+
+  // Files first: once the user row is gone the paths can't be looked up.
+  const [{ data: resumes }, { data: convs }] = await Promise.all([
+    supabase.from("resumes").select("file_path").eq("user_id", id),
+    supabase.from("chat_conversations").select("id").eq("customer_id", id),
+  ]);
+  const convIds = (convs || []).map((c) => c.id);
+  let chatPaths = [];
+  if (convIds.length) {
+    const { data: msgs } = await supabase
+      .from("chat_messages")
+      .select("attachment")
+      .in("conversation_id", convIds)
+      .not("attachment", "is", null);
+    chatPaths = (msgs || []).map((m) => m.attachment?.path).filter(Boolean);
+  }
+  const resumePaths = (resumes || []).map((r) => r.file_path).filter(Boolean);
+  const fileErrors = [];
+  const removeAll = async (bucket, paths) => {
+    for (let i = 0; i < paths.length; i += 100) {
+      const { error } = await supabase.storage.from(bucket).remove(paths.slice(i, i + 100));
+      if (error) fileErrors.push(`${bucket}: ${error.message}`);
+    }
+  };
+  await removeAll("resumes", resumePaths);
+  await removeAll("avatars", [`${id}/avatar`]);
+  await removeChatFiles(chatPaths);
+
+  const { error: delErr } = await supabase.auth.admin.deleteUser(id);
+  if (delErr) {
+    console.error("Customer delete failed", delErr.message);
+    return res.status(502).json({ success: false, message: "The account could not be deleted. Nothing else was changed except stored files." });
+  }
+  invalidatePlanCache(id);
+  if (fileErrors.length) console.error("Customer delete: some files were not removed", fileErrors);
+
+  await logAudit(req, {
+    action: "user.delete",
+    targetType: "user",
+    targetId: id,
+    detail: {
+      targetEmail: profile.email,
+      targetName: profile.full_name || null,
+      plan: profile.plan || null,
+      subscriptionStatus: profile.subscription_status || null,
+      planEnds: profile.current_period_end || null,
+      filesRemoved: resumePaths.length + chatPaths.length,
+      fileErrors: fileErrors.length ? fileErrors : undefined,
+      reason: why,
+    },
   });
   return res.json({ success: true });
 });
@@ -1462,7 +1655,7 @@ router.get("/users/:id", async (req, res) => {
 
   return res.json({
     success: true,
-    profile,
+    profile: { ...profile, suspended: await suspensionOf(id) },
     resumes: resumeRows,
     applications: applications.data || [],
     savedJobs: saved.data || [],
