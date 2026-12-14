@@ -1,5 +1,6 @@
 import { auth } from "../lib/authClient";
 import { DEV_PREVIEW, previewApi } from "../devPreview";
+import { SUSPENDED_CODE, reportSuspended } from "../lib/suspension";
 
 // Base URL of the Express backend, resolved per environment.
 //
@@ -95,6 +96,12 @@ async function handle(res) {
   if (!res.ok) {
     const err = new Error(body?.message || `Request failed (${res.status})`);
     err.status = res.status;
+    if (body?.code === SUSPENDED_CODE) {
+      // Suspended by an admin while signed in: sign out here and show the notice.
+      err.code = SUSPENDED_CODE;
+      auth.signOut().catch(() => {});
+      reportSuspended();
+    }
     throw err;
   }
   return body;
