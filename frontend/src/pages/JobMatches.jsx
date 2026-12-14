@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { getMatchedJobs, searchJobs } from "../services/matching";
 import { getAppliedJobIds, markJobApplied } from "../services/applications";
 import { matchHex } from "../utils/matchHex";
-import { formatCompany, formatSalary } from "../utils/jobDisplay";
+import { displayCompany, companyInitial, formatSalary } from "../utils/jobDisplay";
 import { safeUrl } from "../utils/safeUrl";
 
 // Backend searchJobs() returns at most this many rows (matching.service.js).
@@ -839,7 +839,7 @@ export default function JobMatches({ saved, toggle }) {
                       flexShrink: 0,
                     }}
                   >
-                    {(j.company || "?").trim().charAt(0).toUpperCase() || "?"}
+                    {companyInitial(j.company)}
                   </div>
 
                   <div style={{ minWidth: 180, flex: 1 }}>
@@ -933,7 +933,7 @@ export default function JobMatches({ saved, toggle }) {
                         color: M.muted,
                       }}
                     >
-                      <span style={{ fontWeight: 700, color: M.body }}>{formatCompany(j.company)}</span>
+                      <span style={{ fontWeight: 700, color: M.body }}>{displayCompany(j.company)}</span>
                       {j.location && <span>{j.location}</span>}
                       {formatSalary(j.salary) && (
                         <span style={{ fontFamily: M.mono, fontWeight: 700, color: M.body }}>

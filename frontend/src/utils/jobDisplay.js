@@ -32,6 +32,24 @@ export function formatCompany(raw) {
     .join(" ");
 }
 
+// Some boards hide the employer (DailyRemote lists many jobs as
+// "[Hidden Company]"); collectors store those with no company.
+export const UNDISCLOSED_COMPANY = "Company not disclosed";
+const isUndisclosed = (raw) => {
+  const s = String(raw || "").trim();
+  return !s || /^(unknown|\[?hidden company\]?|confidential|n\/a)$/i.test(s);
+};
+
+/** Company name for display, or "Company not disclosed". */
+export function displayCompany(raw) {
+  return isUndisclosed(raw) ? UNDISCLOSED_COMPANY : formatCompany(raw);
+}
+
+/** Letter for the company badge; a dash when the employer is hidden. */
+export function companyInitial(raw) {
+  return isUndisclosed(raw) ? "–" : formatCompany(raw).charAt(0).toUpperCase() || "–";
+}
+
 // Lakh-style grouping ("1,14,000") → western grouping ("114,000").
 function regroup(text) {
   return text.replace(/\b\d{1,2}(?:,\d{2})+,\d{3}\b/g, (m) =>
