@@ -253,6 +253,9 @@ export default function JobMatches({ saved, toggle }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [appliedIds, setAppliedIds] = useState([]);
   const [openFilter, setOpenFilter] = useState(""); // which filter dropdown is open
+  // Phones keep the filters folded behind a button so the jobs come first
+  // (.jm-filter-toggle / .jm-filters in index.css; wider screens ignore it).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [openJob, setOpenJob] = useState(null); // expanded match breakdown
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -394,6 +397,9 @@ export default function JobMatches({ saved, toggle }) {
   const anyFilter =
     expLevel || workplace || jobType ||
     postedWithin > 0 || locationFilter;
+  const activeFilterCount =
+    [expLevel, workplace, jobType, postedWithin > 0, locationFilter].filter(Boolean).length +
+    (sortBy !== "match" ? 1 : 0);
   const clearFilters = () => {
     setExpLevel("");
     setWorkplace("");
@@ -570,12 +576,60 @@ export default function JobMatches({ saved, toggle }) {
       </div>
 
       {/* ---------------- FILTER BAR ---------------- */}
+      <button
+        type="button"
+        className="jm-filter-toggle"
+        onClick={() => {
+          setFiltersOpen((v) => !v);
+          setOpenFilter("");
+        }}
+        aria-expanded={filtersOpen}
+        aria-controls="match-filters"
+        style={{
+          marginTop: 12,
+          alignItems: "center",
+          gap: 8,
+          padding: "9px 14px",
+          background: "var(--surface)",
+          border: `1.5px solid ${filtersOpen || activeFilterCount ? M.brand : M.line}`,
+          borderRadius: 12,
+          fontFamily: "inherit",
+          fontSize: 13.5,
+          fontWeight: 650,
+          color: M.ink,
+          cursor: "pointer",
+        }}
+      >
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+        {filtersOpen ? "Hide filters" : "Filters"}
+        {activeFilterCount > 0 && (
+          <span
+            style={{
+              minWidth: 20,
+              padding: "1px 6px",
+              borderRadius: 999,
+              background: M.brand,
+              color: "#fff",
+              fontSize: 12,
+              fontWeight: 700,
+              textAlign: "center",
+            }}
+          >
+            {activeFilterCount}
+          </span>
+        )}
+      </button>
       <div
+        id="match-filters"
+        className={`jm-filters${filtersOpen ? " is-open" : ""}`}
         style={{
           position: "relative",
           zIndex: 40,
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(168px,1fr))",
+          // Two filters per row on a phone, so the open panel stays short.
+          gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
           gap: 12,
           marginTop: 14,
           padding: 16,

@@ -309,10 +309,22 @@ async function withStatementTimeoutRetry(fn, { retries = 2, baseDelayMs = 500 } 
 
 async function fetchAllLiveJobs() {
   if (poolCache.jobs && poolCache.expiresAt > Date.now()) return poolCache.jobs;
-  // Someone is already loading the pool — await their load instead of
+  const stale = poolCache.jobs;
+  // Expired but present: answer from the previous pool and reload behind it.
+  // The reload takes ~11s; making the customer who happens to arrive after
+  // expiry wait for it bought them jobs at most a few minutes fresher.
+  if (stale) {
+    reloadPool(stale);
+    return stale;
+  }
+  // Nothing loaded yet (startup): everyone waits for the same first load.
+  return reloadPool(null);
+}
+
+function reloadPool(stale) {
+  // Someone is already loading the pool — share their load instead of
   // starting a second full scan.
   if (poolLoadInFlight) return poolLoadInFlight;
-  const stale = poolCache.jobs;
   poolLoadInFlight = loadLiveJobsUncached()
     .catch((e) => {
       // A reload that fails (e.g. a query timing out while the collectors
@@ -427,15 +439,19 @@ async function attachDescriptions(survivors) {
   const ids = survivors.map((s) => s.row.id);
   if (!ids.length) return;
   const PAGE = 300;
+  const pages = [];
+  for (let i = 0; i < ids.length; i += PAGE) pages.push(ids.slice(i, i + PAGE));
   const byId = new Map();
-  for (let i = 0; i < ids.length; i += PAGE) {
+  // Primary-key lookups, three at a time: one after another they were most
+  // of the scoring time (up to 5 round trips for 1,500 survivors).
+  await mapPool(pages, 3, async (page) => {
     const { data, error } = await jobsDb
       .from("jobs")
       .select("id, description")
-      .in("id", ids.slice(i, i + PAGE));
+      .in("id", page);
     if (error) throw error;
     for (const r of data || []) byId.set(r.id, r.description);
-  }
+  });
   for (const s of survivors) {
     const d = byId.get(s.row.id) || "";
     s.row.description = d;

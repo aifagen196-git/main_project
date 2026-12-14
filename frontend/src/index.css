@@ -168,3 +168,10 @@
     display: none !important;
   }
 }
+
+/* Job Matches: on phones the filter panel folds behind a "Filters" button. */
+.jm-filter-toggle { display: none; }
+@media (max-width: 639px) {
+  .jm-filter-toggle { display: inline-flex; }
+  .jm-filters:not(.is-open) { display: none !important; }
+}
