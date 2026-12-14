@@ -10,10 +10,7 @@ import { DEV_PREVIEW } from "./devPreview";
 import AppShell from "./components/layout/AppShell";
 import Pricing from "./pages/Pricing";
 import AboutPage from "./components/marketing/AboutPage";
-import Services from "./components/marketing/Services";
 import Contact from "./components/marketing/Contact";
-import Collaborate from "./components/marketing/Collaborate";
-import Partners from "./components/marketing/Partners";
 import PrivacyPolicy from "./components/marketing/PrivacyPolicy";
 import Terms from "./components/marketing/Terms";
 import { isSubscribed } from "./utils/plan";
@@ -40,10 +37,7 @@ const legalPageAt = (path) => LEGAL_PAGES[path.replace(/\/+$/, "")] || null;
 // Inner marketing pages by id (the landing page is the default).
 const MARKETING_PAGES = {
   about: AboutPage,
-  services: Services,
   contact: Contact,
-  collaborate: Collaborate,
-  partners: Partners,
   privacy: PrivacyPolicy,
   terms: Terms,
 };

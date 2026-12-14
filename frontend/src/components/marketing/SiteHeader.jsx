@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { Menu, X } from "lucide-react";
 
-// Top bar of the inner marketing pages (About, Services, Contact, the legal
+// Top bar of the inner marketing pages (About, Contact, the legal
 // pages ...). The landing page has its own (the Nav in components/landing/LandingPage.jsx).
 const LINKS = [
   ["Home", "home"],
-  ["Services", "services"],
   ["About", "about"],
   ["Contact", "contact"],
 ];
