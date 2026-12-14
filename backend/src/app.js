@@ -77,6 +77,10 @@ app.use(
       return cb(null, false);
     },
     credentials: true,
+    // Let browsers reuse a preflight answer for 10 minutes instead of their
+    // 5-second default; callers on another origin otherwise pay an extra
+    // round trip before nearly every request.
+    maxAge: 600,
   }),
 );
 

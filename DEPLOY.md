@@ -93,7 +93,8 @@ meetings. In this order:
    - `CHAT_ENCRYPTION_KEY` (**required**, see "Chat encryption" below)
    - optional: `TEAM_PORTAL_URL`, `API_PUBLIC_URL`, and the two Google settings in the
      section below.
-3. **Admin console:** rebuild and copy it as before. It now has Support, Messages,
+3. **Admin console:** rebuild (without `VITE_API_URL`) and serve it as described under
+   "Employee portal" (its own Caddy block with `/api`). It now has Support, Messages,
    Meetings, Employees and Attendance. The existing admin is a super admin. Other
    admins are added in System, where a super admin picks their role and sections.
 4. **Employee portal:** the steps in the next section.
@@ -128,7 +129,8 @@ Other protections in this release:
   (Employees → Account → Sign out everywhere). Deactivating an employee also signs them
   out everywhere.
 - **Security policy (CSP)** in both portal builds. It allows connections only to the API
-  named in `VITE_API_URL`, so set `VITE_API_URL` to the live API address when building.
+  on the portal's own address (`/api`, forwarded by Caddy). Build without `VITE_API_URL`;
+  setting it adds that API host to the allowed list instead.
 - **No caching.** Chat, support, admin and sign-in responses are marked `no-store`, so
   they aren't kept in browser or proxy caches.
 
@@ -172,31 +174,52 @@ Like the admin console, its source is handed over separately (it is not in this 
 It only talks to the API, so it holds no keys.
 
 1. DNS: an `A` record for `team` pointing at the server.
-2. `.env`: add `https://team.aifagenlabs.com` to `CORS_ORIGIN`, and set
-   `TEAM_PORTAL_URL=https://team.aifagenlabs.com` (where invitation and password emails
-   send employees). Then `docker compose up -d`.
+2. `.env`: set `TEAM_PORTAL_URL=https://team.aifagenlabs.com` (where invitation and
+   password emails send employees). Then `docker compose up -d`.
 3. Supabase, Authentication, URL Configuration, Redirect URLs: add
    `https://team.aifagenlabs.com/**`. Without it, invitation and reset links land on the
    main website instead.
-4. Build it: in the portal folder run `npm ci`, then `npm run build` with `VITE_API_URL`
-   set to the API's public address (the same value the admin console uses). Copy the
-   `dist/` folder to the server, for example to `./team/dist`.
-5. Caddy: serve those files on the new address, sending every unknown path to
-   `index.html`. A block like this (mount `./team/dist` into the Caddy container at
-   `/srv/team`, read-only):
+4. Build it: in the portal folder run `npm ci`, then `npm run build`. **Don't set
+   `VITE_API_URL`**: a build without it calls the API at `/api` on its own address,
+   which Caddy forwards (step 5), exactly like the main website. That avoids the
+   `api.aifagenlabs.com` block, whose CORS handling breaks calls from other sites (see
+   "Known leftovers"). Copy the `dist/` folder to the server, for example to
+   `./team/dist`. To check a build locally first: `npm run preview` serves it the same
+   way, with `/api` forwarded to the API on port 5000.
+5. Caddy: serve those files on the new address, forward `/api` to the backend, and
+   send every other unknown path to `index.html`. Mount `./team/dist` into the Caddy
+   container at `/srv/team` (read-only), then add:
 
    ```
    team.aifagenlabs.com {
-       root * /srv/team
-       try_files {path} /index.html
-       file_server
+       encode gzip
+       handle_path /api/* {
+           reverse_proxy backend:3000 {
+               header_up X-Real-IP {http.request.remote.host}
+               header_up X-Forwarded-For {http.request.remote.host}
+               header_up X-Forwarded-Proto {http.request.proto}
+           }
+       }
+       handle {
+           root * /srv/team
+           try_files {path} /index.html
+           file_server
+       }
        header {
+           Strict-Transport-Security "max-age=31536000; includeSubDomains"
            X-Frame-Options DENY
            X-Content-Type-Options nosniff
            Referrer-Policy no-referrer
+           # Voice and video calls need the camera and microphone of this site.
+           Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
        }
    }
    ```
+
+   The admin console is set up the same way on `admin.aifagenlabs.com`: DNS record,
+   `npm run build` in `admin/` without `VITE_API_URL`, `dist/` mounted at
+   `/srv/admin`, and the same block with `admin.aifagenlabs.com` and `/srv/admin`.
+   Neither portal needs to be in `CORS_ORIGIN` when served this way.
 
 Employees are added in the admin console (Team, Employees). Each new employee gets an
 invitation email, chooses a password, and sets up an authenticator app on first sign-in.
@@ -270,6 +293,9 @@ for 12 hours, and can start a run if `GITHUB_TOKEN` is set.
 - The production Caddyfile does not set a Content-Security-Policy; the website adds its
   own through the built `index.html` (see `frontend/vite.config.js`).
 - The `api.aifagenlabs.com` block in the Caddyfile adds `Access-Control-Allow-Origin "*"`
-  and its two companion headers, which override the API's own allowed-origins list.
-  Remove those three lines (put the admin console's address in `CORS_ORIGIN` first if
-  it uses that domain).
+  and its two companion headers, which override the API's own allowed-origins list,
+  and it answers every CORS preflight (`OPTIONS`) itself with an empty 204. Browsers
+  then refuse any signed-in call from another site, so the portals are served with
+  `/api` on their own address instead (see "Employee portal"). If anything does need
+  `api.aifagenlabs.com` from a browser, remove those three header lines **and** the
+  `@options` / `handle @options` block, and list the calling site in `CORS_ORIGIN`.
