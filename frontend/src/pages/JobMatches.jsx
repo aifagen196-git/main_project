@@ -575,7 +575,9 @@ export default function JobMatches({ saved, toggle }) {
           position: "relative",
           zIndex: 40,
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(168px,1fr))",
+          // 140px fits two filters per row on a phone (one per row at
+          // 168px pushed the first job below the fold).
+          gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))",
           gap: 12,
           marginTop: 14,
           padding: 16,
