@@ -19,6 +19,17 @@ const fmtTime = (iso) => {
 };
 const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
+// Lets other screens (the sidebar's Help & Support panel) open this chat.
+// Set while the chat is mounted and usable; openHelpChat() returns false
+// when it isn't, so the caller can offer something else.
+let opener = null;
+export function openHelpChat() {
+  if (!opener) return false;
+  opener();
+  return true;
+}
+export const helpChatAvailable = () => Boolean(opener);
+
 export default function HelpChat({ profile }) {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -36,6 +47,14 @@ export default function HelpChat({ profile }) {
     const last = messages[messages.length - 1];
     if (last) apiRequest("/api/support/read", { method: "POST", body: { last_id: last.id } }).catch(() => {});
   };
+
+  useEffect(() => {
+    if (off) return undefined;
+    opener = () => setOpen(true);
+    return () => {
+      opener = null;
+    };
+  }, [off]);
 
   // Closed: a cheap unread check once a minute (only while the tab is visible).
   useEffect(() => {

@@ -67,6 +67,16 @@ create table public.collector_runs (
   new_jobs    integer
 );
 
+-- Same as Supabase migration 0045: boards whose fetch keeps failing.
+create table public.collector_board_failures (
+  source          text not null,
+  company         text not null,
+  first_failed_at timestamptz not null default now(),
+  last_failed_at  timestamptz not null default now(),
+  fails           integer not null default 1,
+  primary key (source, company)
+);
+
 -- ---------------------------------------------------------------------------
 -- Indexes
 -- ---------------------------------------------------------------------------
