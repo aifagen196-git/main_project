@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 
 import { PLAN_LABEL } from "../../utils/plan";
 import { SUPPORT_EMAIL, PHONE_HREF } from "../../data/site";
+import { openHelpChat, helpChatAvailable } from "../common/HelpChat";
 
 /* Help & Support panel, opened from the sidebar.
  *
- * Deliberately built only from things that actually work: the answers describe
- * this product's real behaviour, and the contact links are mailto:/tel:, which
- * hand off to the user's own mail or phone
- * app. There is no contact form here — the app has no mail-sending backend, and
- * a form that silently discarded a support request would be worse than no form.
+ * Built only from things that actually work: the answers describe this
+ * product's real behaviour. "Chat with us" opens the support chat
+ * (common/HelpChat.jsx), which admins answer from the admin console. The
+ * support address is also shown as text with a Copy button, because the
+ * mailto: link does nothing on a computer with no mail app set up.
  */
 
 const H = {
@@ -44,6 +45,19 @@ const FAQS = [
 
 export default function HelpPanel({ open, onClose, profile, plan }) {
   const [openFaq, setOpenFaq] = useState(null);
+  const [copied, setCopied] = useState(false);
+  // Read when the panel opens; the chat mounts with the signed-in app.
+  const chatReady = open && helpChatAvailable();
+
+  async function copyEmail() {
+    try {
+      await navigator.clipboard.writeText(SUPPORT_EMAIL);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked: the address is selectable text, so a manual copy works.
+    }
+  }
 
   // Close on Escape, and stop the page behind from scrolling while open.
   useEffect(() => {
@@ -246,22 +260,88 @@ export default function HelpPanel({ open, onClose, profile, plan }) {
               color: H.faint,
             }}
           >
-            Mail us and describe what you were doing when it went wrong — that
-            gets to an answer fastest.
+            {chatReady
+              ? "Chat with our team and describe what you were doing when it went wrong. We reply in the chat, usually within a working day."
+              : "Mail us and describe what you were doing when it went wrong — that gets to an answer fastest."}
           </p>
+          {chatReady && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                openHelpChat();
+              }}
+              className="v3-btn-light"
+              style={{
+                display: "block",
+                width: "100%",
+                marginTop: 15,
+                background: "var(--brand)",
+                border: "none",
+                borderRadius: 11,
+                padding: 12,
+                fontSize: 13.5,
+                fontFamily: "inherit",
+                fontWeight: 700,
+                color: "#fff",
+                textAlign: "center",
+                cursor: "pointer",
+              }}
+            >
+              Chat with us
+            </button>
+          )}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              marginTop: chatReady ? 10 : 15,
+              background: "rgba(255,255,255,.08)",
+              border: "1px solid rgba(255,255,255,.14)",
+              borderRadius: 11,
+              padding: "8px 8px 8px 12px",
+            }}
+          >
+            <span
+              style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600, overflowWrap: "anywhere", userSelect: "all" }}
+            >
+              {SUPPORT_EMAIL}
+            </span>
+            <button
+              type="button"
+              onClick={copyEmail}
+              aria-label="Copy support email address"
+              style={{
+                flexShrink: 0,
+                background: "transparent",
+                border: "1px solid rgba(255,255,255,.22)",
+                borderRadius: 8,
+                padding: "6px 10px",
+                fontSize: 12.5,
+                fontFamily: "inherit",
+                fontWeight: 700,
+                color: "var(--on-inverse)",
+                cursor: "pointer",
+              }}
+            >
+              {copied ? "Copied ✓" : "Copy"}
+            </button>
+          </div>
           <a
             href={mailHref}
-            className="v3-btn-light"
+            className={chatReady ? "v3-btn-outline-light" : "v3-btn-light"}
             style={{
               display: "block",
               width: "100%",
-              marginTop: 15,
-              background: H.page,
+              marginTop: 10,
+              background: chatReady ? "transparent" : H.page,
+              border: chatReady ? "1px solid rgba(255,255,255,.22)" : "none",
               borderRadius: 11,
               padding: 12,
               fontSize: 13.5,
               fontWeight: 700,
-              color: H.ink,
+              color: chatReady ? "var(--on-inverse)" : H.ink,
               textAlign: "center",
               textDecoration: "none",
             }}
