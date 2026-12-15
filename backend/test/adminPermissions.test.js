@@ -26,11 +26,15 @@ test("super admins reach everything, sub-admins only their sections", () => {
   assert.ok(!adminCan(support, "payments"));
   assert.ok(!adminCan(support, "super_admin"));
   assert.ok(adminCan(support, "*"));
+  // Every admin manages employees; that needs no tick.
+  assert.ok(adminCan({ role: "admin", permissions: [] }, "employees"));
+  assert.ok(!adminCan({ role: "admin", permissions: [] }, "attendance"));
+  assert.ok(!adminCan(null, "employees"));
   assert.ok(!adminCan(null, "users"));
 });
 
 test("unknown section names are dropped", () => {
-  assert.deepEqual(cleanPermissions(["users", "users", "root", "payments"]), ["users", "payments"]);
+  assert.deepEqual(cleanPermissions(["users", "users", "root", "employees", "payments"]), ["users", "payments"]);
   assert.deepEqual(cleanPermissions("users"), []);
 });
 

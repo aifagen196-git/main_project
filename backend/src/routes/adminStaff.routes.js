@@ -1,12 +1,14 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
 import { endSessions } from "../services/auth/sessions.js";
+import { adminCan } from "../middleware/adminPermissions.js";
+import { adminPasswordProblem, createStaffAccount, findAccountId, removeTwoStep } from "../services/staff/accounts.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
-import { teamPortalUrl } from "../utils/siteOrigin.js";
+import { sendStaffPasswordLink } from "../services/email/staffLinks.js";
 
 // Employees and day-level attendance (migration 0037). Mounted inside the
-// admin router, after its section guard: /employees needs the "employees"
-// section, /attendance the "attendance" section (adminPermissions.js).
+// admin router, after its section guard: /employees is open to every admin,
+// /attendance needs the "attendance" section (adminPermissions.js).
 const router = express.Router();
 
 const ATTENDANCE_STATUSES = ["present", "absent", "half_day", "leave", "holiday"];
@@ -29,21 +31,6 @@ async function audit(req, action, targetId, detail) {
   if (error) console.error("Audit log write failed", error.message);
 }
 
-// Finds an existing auth account by email: a customer profile first, then the
-// auth users list (staff accounts have no profile).
-async function findAccountId(email) {
-  const { data: profile } = await supabase.from("profiles").select("id").eq("email", email).maybeSingle();
-  if (profile) return profile.id;
-  for (let page = 1; page <= 20; page++) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
-    if (error || !data?.users?.length) return null;
-    const hit = data.users.find((u) => (u.email || "").toLowerCase() === email);
-    if (hit) return hit.id;
-    if (data.users.length < 200) return null;
-  }
-  return null;
-}
-
 function employeeInput(body = {}) {
   const out = {};
   if (body.full_name !== undefined) out.full_name = text(body.full_name, 120);
@@ -63,14 +50,6 @@ router.get("/employees", async (req, res) => {
   if (error) return res.status(500).json({ success: false, message: error.message });
   return res.json({ success: true, employees: data || [] });
 });
-
-// A first or replacement password chosen by an admin. Longer than the 8 a
-// person picks for themselves, because it is passed on to them by hand.
-function adminPasswordProblem(password) {
-  if (typeof password !== "string" || password.length < 12) return "The password must be at least 12 characters.";
-  if (password.length > 72) return "The password must be at most 72 characters.";
-  return null;
-}
 
 // POST /employees — add an employee. A new email gets an invitation to the
 // employee portal, or, when `password` is sent, an account that is ready to
@@ -96,30 +75,26 @@ router.post("/employees", async (req, res) => {
   let userId = await findAccountId(email);
   let invited = false;
   let passwordSet = false;
-  if (!userId && withPassword) {
-    const { data, error } = await supabase.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: { account_type: "staff", full_name: fields.full_name },
-    });
-    if (error) return res.status(400).json({ success: false, message: error.message });
-    userId = data.user.id;
-    passwordSet = true;
-  } else if (!userId) {
-    const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
-      data: { account_type: "staff", full_name: fields.full_name },
-      redirectTo: `${teamPortalUrl()}/?invite=1`,
-    });
-    if (error) {
-      const limited = error.status === 429 || /rate limit/i.test(error.message);
-      return res.status(limited ? 429 : 400).json({
+  // Making a customer an employee lets whoever manages employees change that
+  // customer's password, so it takes the Users section (which allows that).
+  if (userId && !adminCan(req.admin, "users")) {
+    const { data: customer } = await supabase.from("profiles").select("id").eq("id", userId).maybeSingle();
+    if (customer) {
+      return res.status(403).json({
         success: false,
-        message: limited ? "Too many emails sent. Wait a few minutes and try again." : error.message,
+        code: "ADMIN_PERMISSION",
+        message: "That email already has a customer account. Use a work email, or ask a super admin to add them.",
       });
     }
-    userId = data.user.id;
-    invited = true;
+  }
+  let emailSent = null;
+  const created = !userId;
+  if (created) {
+    const account = await createStaffAccount(email, { password: withPassword ? password : null, fullName: fields.full_name });
+    if (account.error) return res.status(400).json({ success: false, message: account.error });
+    userId = account.userId;
+    passwordSet = withPassword;
+    invited = !withPassword;
   }
 
   const { data: employee, error } = await supabase
@@ -129,13 +104,16 @@ router.post("/employees", async (req, res) => {
     .single();
   if (error) {
     // Don't leave a usable login behind for someone who isn't an employee.
-    if (passwordSet) await supabase.auth.admin.deleteUser(userId).catch(() => {});
+    if (created) await supabase.auth.admin.deleteUser(userId).catch(() => {});
     const dup = /duplicate key/i.test(error.message);
     return res.status(dup ? 409 : 500).json({ success: false, message: dup ? "That account is already an employee." : error.message });
   }
 
-  await audit(req, "employee.create", userId, { email, invited, passwordSet });
-  return res.status(201).json({ success: true, employee, invited, passwordSet });
+  // Only once the employee is saved, so a link never goes out for nothing.
+  if (invited) emailSent = (await sendStaffPasswordLink(email, "team")).ok;
+
+  await audit(req, "employee.create", userId, { email, invited, emailSent, passwordSet });
+  return res.status(201).json({ success: true, employee, invited, emailSent, passwordSet });
 });
 
 router.patch("/employees/:id", async (req, res) => {
@@ -180,15 +158,10 @@ router.post("/employees/:id/reset-mfa", async (req, res) => {
     return res.status(403).json({ success: false, message: "Only a super admin can reset an admin's two-step sign-in." });
   }
 
-  const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId: id });
-  if (error) return res.status(502).json({ success: false, message: "Could not read their sign-in settings." });
-  const factors = data?.factors || [];
-  for (const f of factors) {
-    const { error: delErr } = await supabase.auth.admin.mfa.deleteFactor({ id: f.id, userId: id });
-    if (delErr) return res.status(502).json({ success: false, message: "Could not reset their two-step sign-in." });
-  }
-  await audit(req, "employee.reset_mfa", id, { email: emp.email, removed: factors.length });
-  return res.json({ success: true, removed: factors.length });
+  const { removed, error } = await removeTwoStep(id);
+  if (error) return res.status(502).json({ success: false, message: error });
+  await audit(req, "employee.reset_mfa", id, { email: emp.email, removed });
+  return res.json({ success: true, removed });
 });
 
 // POST /employees/:id/sign-out — signs the employee out on every device
@@ -247,12 +220,11 @@ router.post("/employees/:id/invite", async (req, res) => {
   if (!emp) return res.status(404).json({ success: false, message: "Employee not found." });
   if (emp.status !== "active") return res.status(400).json({ success: false, message: "Reactivate the employee first." });
 
-  const { error } = await supabase.auth.resetPasswordForEmail(emp.email, { redirectTo: `${teamPortalUrl()}/?recovery=1` });
-  if (error) {
-    const limited = error.status === 429 || /rate limit/i.test(error.message);
-    return res.status(limited ? 429 : 502).json({
+  const sent = await sendStaffPasswordLink(emp.email, "team");
+  if (!sent.ok) {
+    return res.status(sent.limited ? 429 : 502).json({
       success: false,
-      message: limited ? "Too many emails sent. Wait a few minutes and try again." : "The email could not be sent.",
+      message: sent.limited ? "Too many emails sent. Wait a few minutes and try again." : "The email could not be sent.",
     });
   }
   await audit(req, "employee.invite", req.params.id, { email: emp.email });

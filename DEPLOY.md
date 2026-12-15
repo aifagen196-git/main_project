@@ -96,7 +96,8 @@ meetings. In this order:
 3. **Admin console:** rebuild (without `VITE_API_URL`) and serve it as described under
    "Employee portal" (its own Caddy block with `/api`). It now has Support, Messages,
    Meetings, Employees and Attendance. The existing admin is a super admin. Other
-   admins are added in System, where a super admin picks their role and sections.
+   admins are added in System, where a super admin picks their role and sections. A new
+   email gets a link to create a password, or a first password set there.
 4. **Employee portal:** the steps in the next section.
 5. **Check:** the website shows a "Help" button at the bottom right after signing in;
    a message sent there appears in the admin console under Support.
@@ -135,9 +136,10 @@ Other protections in this release:
   they aren't kept in browser or proxy caches.
 
 Who can do what: a super admin can do everything. A sub-admin only opens the sections
-ticked for them, plus Messages and Meetings, which every admin has. Only a super admin
-can change another admin's password, email or two-step sign-in. Changing an employee's
-password or email also needs the Employees section.
+ticked for them, plus Employees, Messages and Meetings, which every admin has. Only a
+super admin can add, change or remove admins, or change another admin's password, email
+or two-step sign-in (System → Admins). Making an existing customer account an employee
+needs the Users section.
 
 ### Calls and announcements
 
@@ -175,10 +177,11 @@ It only talks to the API, so it holds no keys.
 
 1. DNS: an `A` record for `team` pointing at the server.
 2. `.env`: set `TEAM_PORTAL_URL=https://team.aifagenlabs.com` (where invitation and
-   password emails send employees). Then `docker compose up -d`.
+   password emails send employees; admins' emails use `https://admin.aifagenlabs.com`
+   unless `ADMIN_PORTAL_URL` is set). Then `docker compose up -d`.
 3. Supabase, Authentication, URL Configuration, Redirect URLs: add
-   `https://team.aifagenlabs.com/**`. Without it, invitation and reset links land on the
-   main website instead.
+   `https://team.aifagenlabs.com/**`. Only needed if Resend isn't set up (see below):
+   without it, Supabase's own links land on the main website instead.
 4. Build it: in the portal folder run `npm ci`, then `npm run build`. **Don't set
    `VITE_API_URL`**: a build without it calls the API at `/api` on its own address,
    which Caddy forwards (step 5), exactly like the main website. That avoids the
@@ -226,15 +229,27 @@ It only talks to the API, so it holds no keys.
 Employees are added in the admin console (Team, Employees), in one of two ways:
 - **Email an invitation:** they choose their own password from the link.
 - **Set a first password:** no email is sent; the admin passes the password on. Use this
-  until a mail service is connected (below). "Set new password" in the same list helps
+  until email is set up (below). "Set new password" in the same list helps
   someone who is locked out.
 
 Either way they set up an authenticator app on first sign-in.
 
-**Emails need a mail service.** Supabase's built-in one only delivers to members of the
-Supabase organization and is limited to a few emails an hour. Check Supabase,
-Authentication, Emails, SMTP Settings: if custom SMTP is off, invitations, password
-resets and customer sign-up confirmations don't reach other people.
+**Staff emails go through Resend.** New admins and employees, and "Forgot password" on
+the two portals, get a link to create their own password. Set this up before launch:
+1. At resend.com, Domains, add `aifagenlabs.com` and add the DNS records it shows. Wait
+   for "Verified". (They sit beside the Google mail records; don't change those.)
+2. API Keys: create a key with "Sending access".
+3. Server `.env`: `RESEND_API_KEY=` the key, and
+   `EMAIL_FROM=AIFAGen <no-reply@aifagenlabs.com>`. Restart the API.
+4. Check: on the admin console press "First time here, or forgot your password?" and
+   enter an admin's email. The link should arrive within a minute.
+
+**Customer emails** (sign-up confirmation, password reset) are still sent by Supabase.
+Its built-in sender only delivers to members of the Supabase organization and is limited
+to a few emails an hour. In Supabase, Authentication, Emails, SMTP Settings, turn on
+custom SMTP; the same Resend account works (host `smtp.resend.com`, port `465`, user
+`resend`, password: the API key).
+
 If someone loses their phone, an admin uses "Reset two-step" on the Employees page.
 
 ### Installing the portals as apps

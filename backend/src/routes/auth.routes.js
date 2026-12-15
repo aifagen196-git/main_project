@@ -13,7 +13,8 @@ import { clientIp, mfaAccountLimiter, passwordChangeLimiter } from "../middlewar
 import { turnstileSiteKey } from "../utils/turnstile.js";
 import { listSessions, endSessions, deviceUserAgent } from "../services/auth/sessions.js";
 import { isBanError, sendSuspended } from "../utils/suspension.js";
-import { siteOrigin } from "../utils/siteOrigin.js";
+import { siteOrigin, staffPortalFor } from "../utils/siteOrigin.js";
+import { sendStaffPasswordLink } from "../services/email/staffLinks.js";
 
 // Sign-in goes through the backend so the browser never loads the Supabase
 // client, URL or key — it only ever talks to this API.
@@ -178,14 +179,41 @@ router.post("/refresh", async (req, res) => {
 router.post("/forgot", async (req, res) => {
   const email = str(req.body?.email, 254);
   if (!email) return res.status(400).json({ success: false, message: "Email is required." });
+  const site = siteOrigin(req.get("origin"));
+  // The staff portals: also how a new admin creates their first password.
+  // Not awaited: how long it takes would show whether the email has an account.
+  const portal = staffPortalFor(site);
+  if (portal) {
+    sendStaffPasswordLink(email.toLowerCase(), portal, { base: site }).catch((e) =>
+      console.error("Staff password email failed", e.message),
+    );
+    return res.json({ success: true });
+  }
   const { error } = await authClient(req).auth.resetPasswordForEmail(email, {
-    redirectTo: `${siteOrigin(req.get("origin"))}/?recovery=1`,
+    redirectTo: `${site}/?recovery=1`,
   });
   // Rate limits are worth surfacing; anything else stays generic so this
   // can't be used to probe which emails have accounts.
   if (error?.status === 429) return fail(res, error);
   if (error) console.error("Password reset email failed", error.message);
   return res.json({ success: true });
+});
+
+// POST /link { token_hash } — trades the one-time token of an emailed staff
+// password link (services/email/staffLinks.js) for a session.
+router.post("/link", async (req, res) => {
+  const token_hash = str(req.body?.token_hash, 200);
+  if (!token_hash) return res.status(400).json({ success: false, message: "That link isn't complete." });
+  const { data, error } = await authClient(req).auth.verifyOtp({ token_hash, type: "recovery" });
+  if (isBanError(error)) return sendSuspended(res);
+  if (error || !data?.session) {
+    return res.status(400).json({
+      success: false,
+      code: "LINK_EXPIRED",
+      message: "That link has expired or was already used. Use “Forgot password” to get a new one.",
+    });
+  }
+  return res.json({ success: true, session: publicSession(data.session) });
 });
 
 // The signed-in user (used after an email link hands the browser its tokens).
