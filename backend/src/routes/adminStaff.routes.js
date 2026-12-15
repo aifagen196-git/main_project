@@ -2,6 +2,7 @@ import express from "express";
 import { supabase } from "../config/supabase.js";
 import { endSessions } from "../services/auth/sessions.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
+import { teamPortalUrl } from "../utils/siteOrigin.js";
 
 // Employees and day-level attendance (migration 0037). Mounted inside the
 // admin router, after its section guard: /employees needs the "employees"
@@ -10,11 +11,6 @@ const router = express.Router();
 
 const ATTENDANCE_STATUSES = ["present", "absent", "half_day", "leave", "holiday"];
 const EMPLOYEE_FIELDS = "user_id, full_name, email, job_title, department, phone, joined_on, status, created_at";
-
-// Where the invitation and password links send employees.
-function teamPortalUrl() {
-  return (process.env.TEAM_PORTAL_URL || "https://team.aifagenlabs.com").replace(/\/+$/, "");
-}
 
 const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
@@ -68,8 +64,18 @@ router.get("/employees", async (req, res) => {
   return res.json({ success: true, employees: data || [] });
 });
 
+// A first or replacement password chosen by an admin. Longer than the 8 a
+// person picks for themselves, because it is passed on to them by hand.
+function adminPasswordProblem(password) {
+  if (typeof password !== "string" || password.length < 12) return "The password must be at least 12 characters.";
+  if (password.length > 72) return "The password must be at most 72 characters.";
+  return null;
+}
+
 // POST /employees — add an employee. A new email gets an invitation to the
-// employee portal; an existing account (e.g. an admin) is simply linked.
+// employee portal, or, when `password` is sent, an account that is ready to
+// use with it and no email at all (so adding staff doesn't depend on the mail
+// service). An existing account (e.g. an admin) is simply linked.
 router.post("/employees", async (req, res) => {
   const email = text(req.body?.email, 254).toLowerCase();
   const fields = employeeInput(req.body);
@@ -77,13 +83,30 @@ router.post("/employees", async (req, res) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ success: false, message: "Enter a valid email address." });
   }
+  const password = req.body?.password;
+  const withPassword = password !== undefined && password !== null && password !== "";
+  if (withPassword) {
+    const problem = adminPasswordProblem(password);
+    if (problem) return res.status(400).json({ success: false, message: problem });
+  }
 
   const { data: already } = await supabase.from("employees").select("user_id").eq("email", email).maybeSingle();
   if (already) return res.status(409).json({ success: false, message: "That email is already an employee." });
 
   let userId = await findAccountId(email);
   let invited = false;
-  if (!userId) {
+  let passwordSet = false;
+  if (!userId && withPassword) {
+    const { data, error } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { account_type: "staff", full_name: fields.full_name },
+    });
+    if (error) return res.status(400).json({ success: false, message: error.message });
+    userId = data.user.id;
+    passwordSet = true;
+  } else if (!userId) {
     const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
       data: { account_type: "staff", full_name: fields.full_name },
       redirectTo: `${teamPortalUrl()}/?invite=1`,
@@ -105,12 +128,14 @@ router.post("/employees", async (req, res) => {
     .select(EMPLOYEE_FIELDS)
     .single();
   if (error) {
+    // Don't leave a usable login behind for someone who isn't an employee.
+    if (passwordSet) await supabase.auth.admin.deleteUser(userId).catch(() => {});
     const dup = /duplicate key/i.test(error.message);
     return res.status(dup ? 409 : 500).json({ success: false, message: dup ? "That account is already an employee." : error.message });
   }
 
-  await audit(req, "employee.create", userId, { email, invited });
-  return res.status(201).json({ success: true, employee, invited });
+  await audit(req, "employee.create", userId, { email, invited, passwordSet });
+  return res.status(201).json({ success: true, employee, invited, passwordSet });
 });
 
 router.patch("/employees/:id", async (req, res) => {
@@ -188,6 +213,32 @@ router.post("/employees/:id/sign-out", async (req, res) => {
     console.error("Sign-out everywhere failed", e.message);
     return res.status(500).json({ success: false, message: "Could not sign them out." });
   }
+});
+
+// POST /employees/:id/password — set a new password for someone who is locked
+// out or can't get the email. Signs them out everywhere; their authenticator
+// app stays as it is. Admin accounts: super admin only.
+router.post("/employees/:id/password", async (req, res) => {
+  const id = req.params.id;
+  if (id === req.user.id) return res.status(400).json({ success: false, message: "Change your own password in your profile." });
+  const problem = adminPasswordProblem(req.body?.password);
+  if (problem) return res.status(400).json({ success: false, message: problem });
+
+  const [{ data: emp }, { data: targetAdmin }] = await Promise.all([
+    supabase.from("employees").select("email, status").eq("user_id", id).maybeSingle(),
+    supabase.from("admins").select("user_id").eq("user_id", id).maybeSingle(),
+  ]);
+  if (!emp) return res.status(404).json({ success: false, message: "Employee not found." });
+  if (targetAdmin && req.admin?.role !== "super_admin") {
+    return res.status(403).json({ success: false, message: "Only a super admin can change an admin's password." });
+  }
+  if (emp.status !== "active") return res.status(400).json({ success: false, message: "Reactivate the employee first." });
+
+  const { error } = await supabase.auth.admin.updateUserById(id, { password: req.body.password, email_confirm: true });
+  if (error) return res.status(400).json({ success: false, message: error.message });
+  await endSessions(id).catch((e) => console.error("Sign-out after password change failed", e.message));
+  await audit(req, "employee.password_set", id, { email: emp.email });
+  return res.json({ success: true });
 });
 
 // POST /employees/:id/invite — send the set-password email again.

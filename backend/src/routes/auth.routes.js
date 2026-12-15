@@ -13,6 +13,7 @@ import { clientIp, mfaAccountLimiter, passwordChangeLimiter } from "../middlewar
 import { turnstileSiteKey } from "../utils/turnstile.js";
 import { listSessions, endSessions, deviceUserAgent } from "../services/auth/sessions.js";
 import { isBanError, sendSuspended } from "../utils/suspension.js";
+import { siteOrigin } from "../utils/siteOrigin.js";
 
 // Sign-in goes through the backend so the browser never loads the Supabase
 // client, URL or key — it only ever talks to this API.
@@ -41,24 +42,6 @@ function authClient(req) {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: forwardedFor(req) },
   });
-}
-
-// Where confirmation / reset emails send people back to. Only an origin we
-// already trust for CORS, so a request can't point the link at another site.
-const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
-  .split(",")
-  .map((o) => o.trim())
-  .filter(Boolean);
-function siteOrigin(req) {
-  const origin = req.get("origin");
-  if (origin && allowedOrigins.includes(origin)) return origin;
-  if (origin && process.env.NODE_ENV !== "production" && /^http:\/\/localhost:51[78]\d$/.test(origin)) {
-    return origin;
-  }
-  return (
-    process.env.SITE_URL ||
-    (process.env.NODE_ENV === "production" ? "https://aifagenlabs.com" : allowedOrigins[0])
-  );
 }
 
 // Only what the frontend needs from a session.
@@ -133,7 +116,7 @@ router.post("/signup", async (req, res) => {
     email,
     password,
     options: {
-      emailRedirectTo: `${siteOrigin(req)}/`,
+      emailRedirectTo: `${siteOrigin(req.get("origin"))}/`,
       data: {
         first_name: firstName,
         last_name: lastName,
@@ -196,7 +179,7 @@ router.post("/forgot", async (req, res) => {
   const email = str(req.body?.email, 254);
   if (!email) return res.status(400).json({ success: false, message: "Email is required." });
   const { error } = await authClient(req).auth.resetPasswordForEmail(email, {
-    redirectTo: `${siteOrigin(req)}/?recovery=1`,
+    redirectTo: `${siteOrigin(req.get("origin"))}/?recovery=1`,
   });
   // Rate limits are worth surfacing; anything else stays generic so this
   // can't be used to probe which emails have accounts.
