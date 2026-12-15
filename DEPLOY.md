@@ -22,7 +22,7 @@ container (`env_file: .env`). Never commit it. Full list with explanations:
 |---|---|
 | `SUPABASE_URL` | the project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | the secret key (`sb_secret_...`) from Supabase, Settings, API Keys |
-| `CORS_ORIGIN` | `https://aifagenlabs.com,https://www.aifagenlabs.com` (add the admin console's address) |
+| `CORS_ORIGIN` | `https://aifagenlabs.com,https://www.aifagenlabs.com` (the portals don't need to be here) |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | live keys from Razorpay |
 | `RAZORPAY_WEBHOOK_SECRET` | a long random value you choose; also entered in Razorpay (below) |
 | `RAZORPAY_CURRENCY` | `USD` |
@@ -51,8 +51,8 @@ community link is in the website code, not a setting.
    events `payment.captured` and `order.paid`. This is what switches on a plan when a
    customer closes the page right after paying.
 5. **Cloudflare Turnstile** (free; Cloudflare dashboard, Turnstile, Add widget): mode
-   Managed, hostnames `aifagenlabs.com` and `www.aifagenlabs.com` (add `localhost` too
-   if the admin console runs on someone's computer). Put the site key and secret key in
+   Managed, hostnames `aifagenlabs.com`, `www.aifagenlabs.com`, `admin.aifagenlabs.com`
+   and `team.aifagenlabs.com`: both portals show the same check when signing in. Put the site key and secret key in
    `.env` as `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`, then `docker compose up -d`.
    The website and admin console fetch the site key from the API, so no rebuild is
    needed.
@@ -85,10 +85,10 @@ One release that adds: super admins and sub-admins with chosen sections, employe
 attendance, staff messages, the website's Help chat (customers talk to admins), and
 meetings. In this order:
 
-1. **Database:** migrations `0036` to `0043`. These were already run on the live database
-   on 2026-11-21 to 2026-12-08, so there is nothing to run unless the database was
-   restored or replaced. Migration `0044` (work authorization in Settings) must be
-   run before the API that uses it is released.
+1. **Database:** nothing to run. Every migration up to `0045` is already on the live
+   database, except `0034`, which is held back on purpose. **Don't run `0034`** with this
+   release: the website that is live until then needs the links it removes, and it is
+   only useful if the jobs table moves to its own database.
 2. **API:** release as usual (above). New settings:
    - `CHAT_ENCRYPTION_KEY` (**required**, see "Chat encryption" below)
    - optional: `TEAM_PORTAL_URL`, `API_PUBLIC_URL`, and the two Google settings in the
@@ -184,7 +184,9 @@ It only talks to the API, so it holds no keys.
    which Caddy forwards (step 5), exactly like the main website. That avoids the
    `api.aifagenlabs.com` block, whose CORS handling breaks calls from other sites (see
    "Known leftovers"). Copy the `dist/` folder to the server, for example to
-   `./team/dist`. To check a build locally first: `npm run preview` serves it the same
+   `./team/dist`. (The release package already has both `dist/` folders, a
+   `docker-compose.override.yml` with the two mounts and the Caddy blocks, so steps 4
+   and 5 are copy and paste.) To check a build locally first: `npm run preview` serves it the same
    way, with `/api` forwarded to the API on port 5000.
 5. Caddy: serve those files on the new address, forward `/api` to the backend, and
    send every other unknown path to `index.html`. Mount `./team/dist` into the Caddy
@@ -221,8 +223,18 @@ It only talks to the API, so it holds no keys.
    `/srv/admin`, and the same block with `admin.aifagenlabs.com` and `/srv/admin`.
    Neither portal needs to be in `CORS_ORIGIN` when served this way.
 
-Employees are added in the admin console (Team, Employees). Each new employee gets an
-invitation email, chooses a password, and sets up an authenticator app on first sign-in.
+Employees are added in the admin console (Team, Employees), in one of two ways:
+- **Email an invitation:** they choose their own password from the link.
+- **Set a first password:** no email is sent; the admin passes the password on. Use this
+  until a mail service is connected (below). "Set new password" in the same list helps
+  someone who is locked out.
+
+Either way they set up an authenticator app on first sign-in.
+
+**Emails need a mail service.** Supabase's built-in one only delivers to members of the
+Supabase organization and is limited to a few emails an hour. Check Supabase,
+Authentication, Emails, SMTP Settings: if custom SMTP is off, invitations, password
+resets and customer sign-up confirmations don't reach other people.
 If someone loses their phone, an admin uses "Reset two-step" on the Employees page.
 
 ### Installing the portals as apps
