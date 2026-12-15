@@ -32,7 +32,9 @@ const JUDGE_MODEL =
 // Cap concurrent Claude calls so we stay under the org's requests-per-minute
 // limit (the SDK also retries 429s once).
 const JUDGE_CONCURRENCY = Number(process.env.MATCH_JUDGE_CONCURRENCY || 4);
-const CACHE_MS = Number(process.env.MATCH_CACHE_MINUTES || 30) * 60 * 1000;
+// The collectors add jobs every 6 hours, so results this old are still current;
+// a new resume clears them at once (invalidateMatches).
+const CACHE_MS = Number(process.env.MATCH_CACHE_MINUTES || 240) * 60 * 1000;
 // How recently a collector must have SEEN a posting for it to count as live,
 // independent of the expires_at stamp. See fetchAllLiveJobs().
 const FRESH_DAYS = Number(process.env.MATCH_FRESH_DAYS || 30);
@@ -278,7 +280,11 @@ const jobCols = () =>
 // only the first run after expiry pays the fetch. Per-user match results have
 // their own longer cache; this one just stops repeated full-table transfers.
 let poolCache = { jobs: null, expiresAt: 0 };
-const POOL_TTL_MS = Number(process.env.MATCH_POOL_TTL_MINUTES || 10) * 60 * 1000;
+// One reload downloads ~12.5 MB (52,700 jobs, compressed, 2026-12-15) and the
+// database's free plan allows 5 GB a month. Every 10 minutes that was ~18 GB a
+// month at 8 busy hours a day; every 4 hours it is at most ~2.3 GB. The jobs
+// themselves only change when the collectors run, every 6 hours.
+const POOL_TTL_MS = Number(process.env.MATCH_POOL_TTL_MINUTES || 240) * 60 * 1000;
 const MAX_POSTING_AGE_DAYS = Number(process.env.MAX_POSTING_AGE_DAYS || 180);
 
 // In-flight de-dup: the cold pool load takes 30-60s. Without this, the
@@ -434,14 +440,28 @@ export async function warmJobPoolCache() {
   }
 }
 
+// Descriptions already downloaded, shared by every customer: people in the same
+// field are matched against mostly the same jobs, and 1,500 descriptions are
+// ~2.5 MB of the plan's monthly traffic. Bounded; oldest entries go first.
+const descCache = new Map(); // job id -> description
+const DESC_CACHE_MAX = Number(process.env.MATCH_DESC_CACHE_JOBS || 12000);
+
+function rememberDescription(id, text) {
+  if (descCache.size >= DESC_CACHE_MAX) descCache.delete(descCache.keys().next().value);
+  descCache.set(id, text);
+}
+
 /** Attach descriptions to the (few) gate survivors, for IDF skill scanning. */
 async function attachDescriptions(survivors) {
-  const ids = survivors.map((s) => s.row.id);
-  if (!ids.length) return;
+  if (!survivors.length) return;
+  const byId = new Map();
+  for (const { row } of survivors) {
+    if (descCache.has(row.id)) byId.set(row.id, descCache.get(row.id));
+  }
+  const ids = survivors.map((s) => s.row.id).filter((id) => !byId.has(id));
   const PAGE = 300;
   const pages = [];
   for (let i = 0; i < ids.length; i += PAGE) pages.push(ids.slice(i, i + PAGE));
-  const byId = new Map();
   // Primary-key lookups, three at a time: one after another they were most
   // of the scoring time (up to 5 round trips for 1,500 survivors).
   await mapPool(pages, 3, async (page) => {
@@ -450,7 +470,10 @@ async function attachDescriptions(survivors) {
       .select("id, description")
       .in("id", page);
     if (error) throw error;
-    for (const r of data || []) byId.set(r.id, r.description);
+    for (const r of data || []) {
+      byId.set(r.id, r.description);
+      rememberDescription(r.id, r.description);
+    }
   });
   for (const s of survivors) {
     const d = byId.get(s.row.id) || "";
