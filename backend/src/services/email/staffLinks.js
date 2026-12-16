@@ -1,4 +1,5 @@
 import { supabase } from "../../config/supabase.js";
+import { findAccountId } from "../staff/accounts.js";
 import { adminPortalUrl, teamPortalUrl } from "../../utils/siteOrigin.js";
 import { emailConfigured, passwordEmail, sendEmail } from "./resend.service.js";
 
@@ -11,6 +12,29 @@ import { emailConfigured, passwordEmail, sendEmail } from "./resend.service.js";
 // reset email.
 
 const PLACES = { admin: "AIFAGen admin console", team: "AIFAGen team portal" };
+
+/** Whether an email belongs to an admin or an active employee. */
+export async function isStaffEmail(email) {
+  const { data: emp } = await supabase.from("employees").select("status").eq("email", email).maybeSingle();
+  if (emp?.status === "active") return true;
+  const id = await findAccountId(email);
+  if (!id) return false;
+  const [{ data: admin }, { data: byId }] = await Promise.all([
+    supabase.from("admins").select("user_id").eq("user_id", id).maybeSingle(),
+    supabase.from("employees").select("status").eq("user_id", id).maybeSingle(),
+  ]);
+  return Boolean(admin) || byId?.status === "active";
+}
+
+/**
+ * "Forgot password" on a staff portal: sends a link only to staff. Without
+ * this check anyone could make a customer receive a "you've been given access
+ * to the admin console" email.
+ */
+export async function requestStaffPasswordLink(email, portal, opts) {
+  if (!(await isStaffEmail(email))) return { ok: false };
+  return sendStaffPasswordLink(email, portal, opts);
+}
 
 /**
  * Emails a password link. portal: "admin" | "team"; base: the portal's

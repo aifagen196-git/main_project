@@ -27,6 +27,25 @@ export function adminPasswordProblem(password) {
   return null;
 }
 
+/**
+ * Before an account that already exists becomes staff: if its email was never
+ * confirmed, anyone could have signed up with that address and be waiting with
+ * a password they know. Replaces it with the admin's choice, or with a random
+ * one nobody knows (the emailed link then goes to the address's real owner).
+ * Returns { secured } (true = treat it like a new account) or { error }.
+ */
+export async function secureUnconfirmedAccount(userId, password) {
+  const { data, error } = await supabase.auth.admin.getUserById(userId);
+  if (error || !data?.user) return { error: "Could not check that account. Please try again." };
+  if (data.user.email_confirmed_at) return { secured: false };
+  const { error: upErr } = await supabase.auth.admin.updateUserById(userId, {
+    password: password || crypto.randomBytes(48).toString("base64url"),
+    ...(password ? { email_confirm: true } : {}),
+  });
+  if (upErr) return { error: upErr.message };
+  return { secured: true };
+}
+
 /** Removes every authenticator app from an account. Returns { removed } or { error }. */
 export async function removeTwoStep(userId) {
   const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId });

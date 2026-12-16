@@ -2,7 +2,7 @@ import express from "express";
 import { supabase } from "../config/supabase.js";
 import { endSessions } from "../services/auth/sessions.js";
 import { adminCan } from "../middleware/adminPermissions.js";
-import { adminPasswordProblem, createStaffAccount, findAccountId, removeTwoStep } from "../services/staff/accounts.js";
+import { adminPasswordProblem, createStaffAccount, findAccountId, removeTwoStep, secureUnconfirmedAccount } from "../services/staff/accounts.js";
 import { clearStaffDirectory } from "../services/staff/directory.js";
 import { sendStaffPasswordLink } from "../services/email/staffLinks.js";
 
@@ -95,6 +95,13 @@ router.post("/employees", async (req, res) => {
     userId = account.userId;
     passwordSet = withPassword;
     invited = !withPassword;
+  } else {
+    const { secured, error: secErr } = await secureUnconfirmedAccount(userId, withPassword ? password : null);
+    if (secErr) return res.status(502).json({ success: false, message: secErr });
+    if (secured) {
+      passwordSet = withPassword;
+      invited = !withPassword;
+    }
   }
 
   const { data: employee, error } = await supabase
@@ -305,7 +312,9 @@ router.put("/attendance", async (req, res) => {
 // column per day, then totals.
 const CODE = { present: "P", absent: "A", half_day: "H", leave: "L", holiday: "HO" };
 const csvCell = (v) => {
-  const s = String(v ?? "");
+  const raw = String(v ?? "");
+  // A leading =, +, -, @ would run as a formula when opened in a spreadsheet.
+  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 router.get("/attendance/export", async (req, res) => {

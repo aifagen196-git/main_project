@@ -85,9 +85,12 @@ const fileAad = (path) => `chat-file:${path}`;
 
 export const isSealedText = (v) => typeof v === "string" && v.startsWith(TEXT_PREFIX);
 
-/** Seals text for a conversation. Without a key, returns it unchanged. */
+/**
+ * Seals text for a conversation. Without a key, returns it unchanged. Always
+ * seals, even text that looks sealed: someone typing "e1:..." must not skip it.
+ */
 export function sealText(text, conversationId) {
-  if (text == null || !encryptionEnabled() || isSealedText(text)) return text;
+  if (text == null || !encryptionEnabled()) return text;
   const { kid, iv, tag, ct } = seal(Buffer.from(String(text), "utf8"), textAad(conversationId));
   return TEXT_PREFIX + Buffer.concat([kid, iv, tag, ct]).toString("base64url");
 }

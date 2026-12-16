@@ -11,7 +11,7 @@ import { createClient } from "@supabase/supabase-js";
 import { ADMIN_SECTIONS, ALWAYS_SECTIONS, ASSIGNABLE_SECTIONS, adminCan, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
 import staffRoutes from "./adminStaff.routes.js";
 import { clearStaffDirectory, staffDirectory } from "../services/staff/directory.js";
-import { adminPasswordProblem, createStaffAccount, findAccountId, removeTwoStep } from "../services/staff/accounts.js";
+import { adminPasswordProblem, createStaffAccount, findAccountId, removeTwoStep, secureUnconfirmedAccount } from "../services/staff/accounts.js";
 import { endSessions } from "../services/auth/sessions.js";
 import { sendStaffPasswordLink } from "../services/email/staffLinks.js";
 import { GROQ_DEFAULT_MODEL } from "../services/ai/groq.service.js";
@@ -1827,7 +1827,14 @@ router.post("/admins", async (req, res) => {
     if (account.error) return res.status(400).json({ success: false, message: account.error });
     userId = account.userId;
   }
-  const passwordSet = created && Boolean(password);
+  // An unconfirmed sign-up is treated like a new account (its password is replaced).
+  let fresh = created;
+  if (!created) {
+    const { secured, error: secErr } = await secureUnconfirmedAccount(userId, password);
+    if (secErr) return res.status(502).json({ success: false, message: secErr });
+    fresh = secured;
+  }
+  const passwordSet = fresh && Boolean(password);
 
   const { error } = await supabase.from("admins").insert({ user_id: userId, role, permissions });
   if (error) {
@@ -1838,7 +1845,7 @@ router.post("/admins", async (req, res) => {
     }
     return res.status(500).json({ success: false, message: error.message });
   }
-  const emailSent = created && !password ? (await sendStaffPasswordLink(email, "admin")).ok : null;
+  const emailSent = fresh && !password ? (await sendStaffPasswordLink(email, "admin")).ok : null;
 
   await logAudit(req, {
     action: "admin.grant",

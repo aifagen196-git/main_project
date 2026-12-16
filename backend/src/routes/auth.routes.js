@@ -14,7 +14,7 @@ import { turnstileSiteKey } from "../utils/turnstile.js";
 import { listSessions, endSessions, deviceUserAgent } from "../services/auth/sessions.js";
 import { isBanError, sendSuspended } from "../utils/suspension.js";
 import { siteOrigin, staffPortalFor } from "../utils/siteOrigin.js";
-import { sendStaffPasswordLink } from "../services/email/staffLinks.js";
+import { requestStaffPasswordLink } from "../services/email/staffLinks.js";
 
 // Sign-in goes through the backend so the browser never loads the Supabase
 // client, URL or key — it only ever talks to this API.
@@ -184,7 +184,7 @@ router.post("/forgot", async (req, res) => {
   // Not awaited: how long it takes would show whether the email has an account.
   const portal = staffPortalFor(site);
   if (portal) {
-    sendStaffPasswordLink(email.toLowerCase(), portal, { base: site }).catch((e) =>
+    requestStaffPasswordLink(email.toLowerCase(), portal, { base: site }).catch((e) =>
       console.error("Staff password email failed", e.message),
     );
     return res.json({ success: true });
