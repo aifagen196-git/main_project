@@ -85,7 +85,7 @@ One release that adds: super admins and sub-admins with chosen sections, employe
 attendance, staff messages, the website's Help chat (customers talk to admins), and
 meetings. In this order:
 
-1. **Database:** nothing to run. Every migration up to `0045` is already on the live
+1. **Database:** nothing to run. Every migration up to `0046` is already on the live
    database, except `0034`, which is held back on purpose. **Don't run `0034`** with this
    release: the website that is live until then needs the links it removes, and it is
    only useful if the jobs table moves to its own database.
