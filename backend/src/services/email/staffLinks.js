@@ -1,6 +1,7 @@
 import { supabase } from "../../config/supabase.js";
 import { findAccountId } from "../staff/accounts.js";
 import { adminPortalUrl, teamPortalUrl } from "../../utils/siteOrigin.js";
+import { twoStepMode } from "../../utils/twoStep.js";
 import { emailConfigured, passwordEmail, sendEmail } from "./resend.service.js";
 
 // "Create your password" and "reset your password" links for staff.
@@ -55,7 +56,7 @@ export async function sendStaffPasswordLink(email, portal, { base } = {}) {
     // Making the link doesn't count as a sign-in, so this is still empty for
     // someone who has never been in.
     const isNew = !data.user?.last_sign_in_at;
-    return sendEmail({ to: email, ...passwordEmail({ link, place: PLACES[portal], isNew }) });
+    return sendEmail({ to: email, ...passwordEmail({ link, place: PLACES[portal], isNew, twoStep: twoStepMode() === "all" || (portal === "admin" && twoStepMode() === "admins") }) });
   }
 
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${site}/?recovery=1` });

@@ -123,6 +123,14 @@ data; only the API, with `CHAT_ENCRYPTION_KEY`, can read them.
 - File downloads now come from the API (`/api/chat-files`), not from Supabase storage
   links.
 
+**Staying signed in.** Staff and customers stay signed in on a device until they sign out,
+change their password or an admin signs them out. A busy server or a lost connection
+doesn't sign anyone out; the apps keep the session and try again.
+
+**Two-step sign-in** for staff is set with `STAFF_TWO_STEP` in the server `.env`: `all`
+(the default), `admins` (admins only) or `off`. The portals follow it without a rebuild.
+With it off, a stolen staff password is enough to get in.
+
 Other protections in this release:
 - **Linked devices.** Staff can see every device they're signed in on and sign any of
   them out. In the admin console it's under Operations → Linked devices; in the employee

@@ -14,6 +14,8 @@ import { turnstileSiteKey } from "../utils/turnstile.js";
 import { listSessions, endSessions, deviceUserAgent } from "../services/auth/sessions.js";
 import { isBanError, sendSuspended } from "../utils/suspension.js";
 import { siteOrigin, staffPortalFor } from "../utils/siteOrigin.js";
+import { isOutage, sendTryAgain } from "../utils/authOutage.js";
+import { twoStepMode } from "../utils/twoStep.js";
 import { requestStaffPasswordLink } from "../services/email/staffLinks.js";
 
 // Sign-in goes through the backend so the browser never loads the Supabase
@@ -150,7 +152,7 @@ router.post("/signup", async (req, res) => {
 // the check is off). The site key is public by design; the secret never leaves
 // the server.
 router.get("/config", (req, res) => {
-  res.json({ success: true, turnstileSiteKey: turnstileSiteKey() });
+  res.json({ success: true, turnstileSiteKey: turnstileSiteKey(), staffTwoStep: twoStepMode() });
 });
 
 router.post("/login", async (req, res) => {
@@ -170,6 +172,9 @@ router.post("/refresh", async (req, res) => {
   if (!refresh_token) return res.status(400).json({ success: false, message: "Missing refresh token." });
   const { data, error } = await authClient(req).auth.refreshSession({ refresh_token });
   if (isBanError(error)) return sendSuspended(res);
+  // Only a refused token ends the session; during an outage the app keeps it
+  // and tries again.
+  if (isOutage(error)) return sendTryAgain(res);
   if (error || !data.session) {
     return res.status(401).json({ success: false, message: "Session expired. Please log in again." });
   }

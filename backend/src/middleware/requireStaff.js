@@ -1,11 +1,12 @@
 import { supabase } from "../config/supabase.js";
-import { assuranceLevel } from "../utils/sessionClaims.js";
+import { needsTwoStep } from "../utils/twoStep.js";
 
 // Chain after requireAuth. Staff = an admin or an active employee (migration
 // 0037). Used by the messaging and meeting APIs, which the admin portal and
 // the employee portal both call. Customers never get past this.
 //
-// Like the admin pages, staff tools need two-step sign-in (aal2).
+// Like the admin pages, staff tools need two-step sign-in (aal2),
+// unless it's switched off (STAFF_TWO_STEP, utils/twoStep.js).
 export async function requireStaff(req, res, next) {
   const id = req.user?.id;
   if (!id) return res.status(401).json({ success: false, message: "Authentication required." });
@@ -23,7 +24,7 @@ export async function requireStaff(req, res, next) {
   if (!isAdmin && !isEmployee) {
     return res.status(403).json({ success: false, code: "NOT_STAFF", message: "This area is for staff only." });
   }
-  if (assuranceLevel(req) !== "aal2") {
+  if (needsTwoStep(req, { isAdmin })) {
     return res.status(403).json({
       success: false,
       code: "MFA_REQUIRED",

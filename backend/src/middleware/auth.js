@@ -1,5 +1,6 @@
 import { supabase } from "../config/supabase.js";
 import { isBanError, sendSuspended } from "../utils/suspension.js";
+import { isOutage, sendTryAgain } from "../utils/authOutage.js";
 
 export async function requireAuth(req, res, next) {
   const authorization = req.get("authorization") || "";
@@ -19,6 +20,8 @@ export async function requireAuth(req, res, next) {
 
   // Suspended by an admin: say so, so the site can show the suspended notice.
   if (isBanError(error)) return sendSuspended(res);
+  // Couldn't check right now: not the same as signed out.
+  if (isOutage(error)) return sendTryAgain(res);
 
   // Anonymous Supabase sessions (no email, no password) are never our users —
   // sign-up only goes through /api/auth/signup.

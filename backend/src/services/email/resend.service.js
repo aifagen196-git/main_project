@@ -34,10 +34,10 @@ export async function sendEmail({ to, subject, html, text }) {
 }
 
 /** "Create your password" / "Reset your password" for one of the portals. */
-export function passwordEmail({ link, place, isNew }) {
+export function passwordEmail({ link, place, isNew, twoStep = true }) {
   const subject = isNew ? `Create your password for the ${place}` : `Set a new password for the ${place}`;
   const intro = isNew
-    ? `You've been given access to the ${place}. Create your password to get started. After that you'll set up two-step sign-in with an authenticator app on your phone.`
+    ? `You've been given access to the ${place}. Create your password to get started.${twoStep ? " After that you'll set up two-step sign-in with an authenticator app on your phone." : ""}`
     : `Use this link to choose a new password for the ${place}.`;
   const expiry = "The link works once and expires after an hour. You can get a new one with “Forgot password” on the sign-in page.";
   const ignore = "If you weren't expecting this, you can ignore this email.";

@@ -1,6 +1,7 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
 import { assuranceLevel } from "../utils/sessionClaims.js";
+import { needsTwoStep } from "../utils/twoStep.js";
 
 // Employee portal (team.<domain>): the signed-in employee's own details and
 // attendance. Mounted after requireAuth. Messaging lives in /api/chat.
@@ -19,14 +20,21 @@ async function loadEmployee(userId) {
   return data;
 }
 
+async function isAdmin(userId) {
+  const { data, error } = await supabase.from("admins").select("user_id").eq("user_id", userId).maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
 router.get("/access", async (req, res) => {
   try {
-    const emp = await loadEmployee(req.user.id);
+    const [emp, admin] = await Promise.all([loadEmployee(req.user.id), isAdmin(req.user.id)]);
     return res.json({
       success: true,
       employee: emp?.status === "active",
       inactive: emp?.status === "inactive",
       aal: assuranceLevel(req),
+      two_step_needed: needsTwoStep(req, { isAdmin: admin }),
     });
   } catch (e) {
     console.error("team access check failed", e.message);
@@ -36,11 +44,11 @@ router.get("/access", async (req, res) => {
 
 router.use(async (req, res, next) => {
   try {
-    const emp = await loadEmployee(req.user.id);
+    const [emp, admin] = await Promise.all([loadEmployee(req.user.id), isAdmin(req.user.id)]);
     if (emp?.status !== "active") {
       return res.status(403).json({ success: false, code: "NOT_EMPLOYEE", message: "This portal is for AIFAGen employees." });
     }
-    if (assuranceLevel(req) !== "aal2") {
+    if (needsTwoStep(req, { isAdmin: admin })) {
       return res.status(403).json({
         success: false,
         code: "MFA_REQUIRED",
