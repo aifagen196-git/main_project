@@ -119,9 +119,12 @@ async function settle(call) {
   return { call, participants: people };
 }
 
-async function callOut(call, people, me) {
-  const dir = await staffDirectory();
-  const { data: conv } = await supabase.from("chat_conversations").select("id, kind, title").eq("id", call.conversation_id).maybeSingle();
+async function callOut(call, people, me, knownConv) {
+  const [dir, conv] = await Promise.all([
+    staffDirectory(),
+    knownConv ||
+      supabase.from("chat_conversations").select("id, kind, title").eq("id", call.conversation_id).maybeSingle().then((r) => r.data),
+  ]);
   const caller = dir.get(call.started_by);
   return {
     id: call.id,
@@ -216,12 +219,37 @@ router.get("/incoming", async (req, res) => {
   return res.json({ success: true, calls: out });
 });
 
-async function mine(req, res) {
-  const call = await loadCall(req.params.id);
-  if (!call) return fail(res, 404, "Call not found."), null;
-  const people = await participantsOf(call.id);
-  if (!myRow(people, req.user.id)) return fail(res, 404, "Call not found."), null;
-  return call;
+// The call with its chat, its people, and whether I'm still in the chat, all
+// in one round trip: a call makes several of these requests while connecting.
+  // Still in the chat too: someone removed from a group can't join its call,
+  // and one already in it drops out within seconds (they stop being polled).
+async function mineFull(req, res) {
+  const id = req.params.id;
+  if (!isUuid(id)) return fail(res, 404, "Call not found."), null;
+  const [{ data: row }, people] = await Promise.all([
+    supabase
+      .from("calls")
+      .select("*, conv:chat_conversations!inner(id, kind, title, chat_members!inner(user_id))")
+      .eq("id", id)
+      .eq("conv.chat_members.user_id", req.user.id)
+      .maybeSingle(),
+    participantsOf(id),
+  ]);
+  if (!row || !myRow(people, req.user.id)) return fail(res, 404, "Call not found."), null;
+  const { conv, ...call } = row;
+  return { call, conv, people };
+}
+const mine = async (req, res) => (await mineFull(req, res))?.call || null;
+
+// Housekeeping (settle) is several queries; once every few seconds is plenty.
+const SETTLE_EVERY_MS = 4000;
+const settledAt = new Map();
+function dueForSettle(callId) {
+  const now = Date.now();
+  if (now - (settledAt.get(callId) || 0) < SETTLE_EVERY_MS) return false;
+  if (settledAt.size > 500) settledAt.clear();
+  settledAt.set(callId, now);
+  return true;
 }
 
 // POST /:id/join — answer (or rejoin). Returns who's already in, so the
@@ -231,12 +259,11 @@ router.post("/:id/join", async (req, res) => {
   if (!call) return undefined;
   if (call.status === "ended") return fail(res, 410, "This call has ended.", "ENDED");
   const t = nowIso();
-  await supabase.from("call_participants").update({ state: "joined", joined_at: t, last_seen: t, left_at: null }).eq("call_id", call.id).eq("user_id", req.user.id);
-  if (call.status === "ringing") {
-    await supabase.from("calls").update({ status: "active", answered_at: t }).eq("id", call.id).eq("status", "ringing");
-  }
-  const fresh = await loadCall(call.id);
-  const people = await participantsOf(call.id);
+  await Promise.all([
+    supabase.from("call_participants").update({ state: "joined", joined_at: t, last_seen: t, left_at: null }).eq("call_id", call.id).eq("user_id", req.user.id),
+    call.status === "ringing" ? supabase.from("calls").update({ status: "active", answered_at: t }).eq("id", call.id).eq("status", "ringing") : null,
+  ]);
+  const [fresh, people] = await Promise.all([loadCall(call.id), participantsOf(call.id)]);
   return res.json({
     success: true,
     call: await callOut(fresh, people, req.user.id),
@@ -298,10 +325,10 @@ export async function beaconLeave(req, res) {
 
 // POST /:id/signals { signals: [{ to, kind, payload }] } — connection messages.
 router.post("/:id/signals", async (req, res) => {
-  const call = await mine(req, res);
-  if (!call) return undefined;
+  const found = await mineFull(req, res);
+  if (!found) return undefined;
+  const { call, people } = found;
   if (call.status === "ended") return fail(res, 410, "This call has ended.", "ENDED");
-  const people = await participantsOf(call.id);
   if (myRow(people, req.user.id)?.state !== "joined") return fail(res, 409, "Join the call first.");
   const allowed = new Set(people.filter((p) => p.user_id !== req.user.id).map((p) => p.user_id));
   const list = (Array.isArray(req.body?.signals) ? req.body.signals : []).slice(0, 60);
@@ -321,21 +348,29 @@ router.post("/:id/signals", async (req, res) => {
 // GET /:id/poll?after=<signal id> — my connection messages, the call's state
 // and who's in it. Also keeps me marked as present.
 router.get("/:id/poll", async (req, res) => {
-  const call = await mine(req, res);
-  if (!call) return undefined;
   const me = req.user.id;
-  if (call.status !== "ended") {
-    await supabase.from("call_participants").update({ last_seen: nowIso() }).eq("call_id", call.id).eq("user_id", me).eq("state", "joined");
-  }
-  const s = await settle(call);
-  const { data: sig } = await supabase
-    .from("call_signals")
-    .select("id, from_user, kind, payload")
-    .eq("call_id", call.id)
-    .eq("to_user", me)
-    .gt("id", toId(req.query.after))
-    .order("id")
-    .limit(200);
+  const found = await mineFull(req, res);
+  if (!found) return undefined;
+  const { call, conv, people } = found;
+  // The messages are read alongside the housekeeping, not after it: every
+  // round trip saved here makes a call connect sooner.
+  const [s, { data: sig }] = await Promise.all([
+    (async () => {
+      if (call.status !== "ended") {
+        await supabase.from("call_participants").update({ last_seen: nowIso() }).eq("call_id", call.id).eq("user_id", me).eq("state", "joined");
+        if (dueForSettle(call.id)) return settle(call);
+      }
+      return { call, participants: people };
+    })(),
+    supabase
+      .from("call_signals")
+      .select("id, from_user, kind, payload")
+      .eq("call_id", call.id)
+      .eq("to_user", me)
+      .gt("id", toId(req.query.after))
+      .order("id")
+      .limit(200),
+  ]);
   const signals = (sig || []).map((x) => {
     let payload = null;
     try {
@@ -345,7 +380,7 @@ router.get("/:id/poll", async (req, res) => {
     }
     return { id: x.id, from: x.from_user, kind: x.kind, payload };
   });
-  return res.json({ success: true, call: await callOut(s.call, s.participants, me), signals });
+  return res.json({ success: true, call: await callOut(s.call, s.participants, me, conv), signals });
 });
 
 export default router;

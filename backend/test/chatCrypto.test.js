@@ -113,3 +113,12 @@ test("device labels", () => {
   assert.deepEqual(describeDevice(sent), { label: "Safari on iPhone", kind: "phone" });
   assert.equal(describeDevice("").label, "Unknown device");
 });
+
+test("text typed to look encrypted is still encrypted", () => {
+  withKeys(KEY_A, "", () => {
+    const typed = "e1:hello";
+    const sealed = sealText(typed, CONV);
+    assert.notEqual(sealed, typed);
+    assert.equal(openText(sealed, CONV), typed);
+  });
+});

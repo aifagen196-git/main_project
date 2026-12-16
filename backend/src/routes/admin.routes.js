@@ -8,9 +8,12 @@ import { validArea } from "../utils/profileFields.js";
 import { toAdminE164 } from "../utils/phone.js";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { ADMIN_SECTIONS, adminCan, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
+import { ADMIN_SECTIONS, ALWAYS_SECTIONS, ASSIGNABLE_SECTIONS, adminCan, cleanPermissions, requireAdminSection } from "../middleware/adminPermissions.js";
 import staffRoutes from "./adminStaff.routes.js";
-import { clearStaffDirectory } from "../services/staff/directory.js";
+import { clearStaffDirectory, staffDirectory } from "../services/staff/directory.js";
+import { adminPasswordProblem, createStaffAccount, findAccountId, removeTwoStep, secureUnconfirmedAccount } from "../services/staff/accounts.js";
+import { endSessions } from "../services/auth/sessions.js";
+import { sendStaffPasswordLink } from "../services/email/staffLinks.js";
 import { GROQ_DEFAULT_MODEL } from "../services/ai/groq.service.js";
 import supportRoutes from "./adminSupport.routes.js";
 import { dbError } from "../utils/dbError.js";
@@ -28,7 +31,12 @@ router.use(requireAdminSection);
 router.get("/me", (req, res) => {
   res.json({
     success: true,
-    admin: { user_id: req.user.id, email: req.user.email, ...req.admin },
+    admin: {
+      user_id: req.user.id,
+      email: req.user.email,
+      role: req.admin.role,
+      permissions: [...new Set([...req.admin.permissions, ...ALWAYS_SECTIONS])],
+    },
     sections: ADMIN_SECTIONS,
   });
 });
@@ -1774,65 +1782,137 @@ router.get("/admins", async (req, res) => {
   const { data, error } = await adminRows();
   if (error) return res.status(500).json({ success: false, message: error.message });
 
-  const ids = data.map((a) => a.user_id);
-  let profiles = [];
-  if (ids.length) {
-    const { data: p } = await supabase.from("profiles").select("id, email, full_name").in("id", ids);
-    profiles = p || [];
+  // Names and emails, including staff accounts that have no customer profile.
+  let people = await staffDirectory().catch(() => new Map());
+  if (data.some((a) => !people.has(a.user_id))) {
+    clearStaffDirectory(); // someone was added outside this API process
+    people = await staffDirectory().catch(() => new Map());
   }
-  const byId = Object.fromEntries(profiles.map((p) => [p.id, p]));
 
   return res.json({
     success: true,
-    sections: ADMIN_SECTIONS,
+    sections: ASSIGNABLE_SECTIONS,
     admins: data.map((a) => ({
       user_id: a.user_id,
       created_at: a.created_at,
       role: a.role || "super_admin",
-      permissions: a.permissions || [],
-      email: byId[a.user_id]?.email || "(unknown)",
-      full_name: byId[a.user_id]?.full_name || null,
+      permissions: cleanPermissions(a.permissions),
+      email: people.get(a.user_id)?.email || "(unknown)",
+      full_name: people.get(a.user_id)?.name || null,
       isSelf: a.user_id === req.user.id,
     })),
   });
 });
 
+// POST /api/admin/admins — make someone an admin. An existing account keeps
+// its own password. A new email gets a staff account: they're emailed a link to
+// create their password, or, when `password` is sent, they use that instead.
 router.post("/admins", async (req, res) => {
-  const email = (req.body?.email || "").trim().toLowerCase();
-  if (!email) return res.status(400).json({ success: false, message: "email is required." });
+  const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 254);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  }
   const role = req.body?.role || "admin";
   if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ success: false, message: "Unknown role." });
   const permissions = role === "super_admin" ? [] : cleanPermissions(req.body?.permissions);
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("id, email")
-    .eq("email", email)
-    .maybeSingle();
+  const password = req.body?.password || null;
+  const problem = password && adminPasswordProblem(password);
+  if (problem) return res.status(400).json({ success: false, message: problem });
 
-  if (!profile) {
-    return res.status(404).json({
-      success: false,
-      message: "No account with that email — they must sign up first.",
-    });
+  let userId = await findAccountId(email);
+  const created = !userId;
+  if (created) {
+    const account = await createStaffAccount(email, { password });
+    if (account.error) return res.status(400).json({ success: false, message: account.error });
+    userId = account.userId;
   }
+  // An unconfirmed sign-up is treated like a new account (its password is replaced).
+  let fresh = created;
+  if (!created) {
+    const { secured, error: secErr } = await secureUnconfirmedAccount(userId, password);
+    if (secErr) return res.status(502).json({ success: false, message: secErr });
+    fresh = secured;
+  }
+  const passwordSet = fresh && Boolean(password);
 
-  const { error } = await supabase.from("admins").insert({ user_id: profile.id, role, permissions });
+  const { error } = await supabase.from("admins").insert({ user_id: userId, role, permissions });
   if (error) {
+    // Don't leave a usable login behind for someone who isn't an admin.
+    if (created) await supabase.auth.admin.deleteUser(userId).catch(() => {});
     if (/duplicate key/i.test(error.message)) {
       return res.status(409).json({ success: false, message: "That user is already an admin." });
     }
     return res.status(500).json({ success: false, message: error.message });
   }
+  const emailSent = fresh && !password ? (await sendStaffPasswordLink(email, "admin")).ok : null;
 
   await logAudit(req, {
     action: "admin.grant",
     targetType: "admin",
-    targetId: profile.id,
-    detail: { email: profile.email, role, permissions },
+    targetId: userId,
+    detail: { email, role, permissions, created, passwordSet, emailSent },
   });
 
-  return res.json({ success: true, admin: { user_id: profile.id, email: profile.email, role, permissions } });
+  return res.json({ success: true, created, passwordSet, emailSent, admin: { user_id: userId, email, role, permissions } });
+});
+
+// The admin a sign-in change is aimed at, or null after answering. Your own
+// password and authenticator are changed under your own profile instead.
+async function otherAdmin(req, res) {
+  const { id } = req.params;
+  if (id === req.user.id) {
+    res.status(400).json({ success: false, message: "You can't do this to your own account here. Ask another super admin." });
+    return null;
+  }
+  const { data: row } = await supabase.from("admins").select("user_id").eq("user_id", id).maybeSingle();
+  if (!row) {
+    res.status(404).json({ success: false, message: "Not an admin." });
+    return null;
+  }
+  const { data } = await supabase.auth.admin.getUserById(id);
+  return { id, email: data?.user?.email || null };
+}
+
+// POST /api/admin/admins/:id/password — a new password for another admin.
+// Signs them out everywhere; their authenticator app stays as it is.
+router.post("/admins/:id/password", async (req, res) => {
+  const problem = adminPasswordProblem(req.body?.password);
+  if (problem) return res.status(400).json({ success: false, message: problem });
+  const target = await otherAdmin(req, res);
+  if (!target) return undefined;
+
+  const { error } = await supabase.auth.admin.updateUserById(target.id, { password: req.body.password, email_confirm: true });
+  if (error) return res.status(400).json({ success: false, message: error.message });
+  await endSessions(target.id).catch((e) => console.error("Sign-out after password change failed", e.message));
+  await logAudit(req, { action: "admin.password_set", targetType: "admin", targetId: target.id, detail: { email: target.email } });
+  return res.json({ success: true });
+});
+
+// POST /api/admin/admins/:id/invite — email them a link to set a password.
+router.post("/admins/:id/invite", async (req, res) => {
+  const target = await otherAdmin(req, res);
+  if (!target) return undefined;
+  const sent = target.email ? await sendStaffPasswordLink(target.email, "admin") : { ok: false };
+  if (!sent.ok) {
+    return res.status(sent.limited ? 429 : 502).json({
+      success: false,
+      message: sent.limited ? "Too many emails sent. Wait a few minutes and try again." : "The email could not be sent.",
+    });
+  }
+  await logAudit(req, { action: "admin.invite", targetType: "admin", targetId: target.id, detail: { email: target.email } });
+  return res.json({ success: true });
+});
+
+// POST /api/admin/admins/:id/reset-mfa — lost or new phone. They set up an
+// authenticator again at their next sign-in.
+router.post("/admins/:id/reset-mfa", async (req, res) => {
+  const target = await otherAdmin(req, res);
+  if (!target) return undefined;
+  const { removed, error } = await removeTwoStep(target.id);
+  if (error) return res.status(502).json({ success: false, message: error });
+  await logAudit(req, { action: "admin.reset_mfa", targetType: "admin", targetId: target.id, detail: { email: target.email, removed } });
+  return res.json({ success: true, removed });
 });
 
 // PATCH /api/admin/admins/:id — change an admin's role or sections.

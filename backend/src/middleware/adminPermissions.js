@@ -1,6 +1,7 @@
 // Admin roles (migration 0036): a super admin reaches everything, including
 // managing other admins; a sub-admin ("admin") only the sections in their
-// `permissions` list. requireAdmin puts { role, permissions } on req.admin.
+// `permissions` list, plus the ones every admin has (ALWAYS_SECTIONS).
+// requireAdmin puts { role, permissions } on req.admin.
 
 export const ADMIN_SECTIONS = [
   "dashboard",
@@ -17,6 +18,12 @@ export const ADMIN_SECTIONS = [
   "support",
   "announcements",
 ];
+
+// Every admin manages employees, whatever else they were given.
+export const ALWAYS_SECTIONS = ["employees"];
+
+// What a super admin can choose to give a sub-admin.
+export const ASSIGNABLE_SECTIONS = ADMIN_SECTIONS.filter((s) => !ALWAYS_SECTIONS.includes(s));
 
 // Route path (inside /api/admin) -> section. First match wins. A path that
 // matches nothing is super-admin only, so a new route is closed by default
@@ -47,7 +54,7 @@ export function sectionFor(path) {
 export function adminCan(admin, section) {
   if (!admin) return false;
   if (admin.role === "super_admin") return true;
-  if (section === "*") return true;
+  if (section === "*" || ALWAYS_SECTIONS.includes(section)) return true;
   if (section === "super_admin") return false;
   return Array.isArray(admin.permissions) && admin.permissions.includes(section);
 }
@@ -66,7 +73,7 @@ export function requireAdminSection(req, res, next) {
   });
 }
 
-/** Keeps only known section names, without duplicates. */
+/** Keeps only sections that can be given, without duplicates. */
 export function cleanPermissions(list) {
-  return [...new Set((Array.isArray(list) ? list : []).filter((s) => ADMIN_SECTIONS.includes(s)))];
+  return [...new Set((Array.isArray(list) ? list : []).filter((s) => ASSIGNABLE_SECTIONS.includes(s)))];
 }

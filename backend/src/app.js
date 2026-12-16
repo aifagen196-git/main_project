@@ -137,7 +137,7 @@ app.get("/api/health", (req, res) => {
 // Sign-in, proxied so the browser never talks to Supabase (see auth.routes.js).
 // Per visitor IP, then per account (the code check and password change have
 // per-account limits inside auth.routes.js, after sign-in is checked).
-app.use(["/api/auth/login", "/api/auth/signup", "/api/auth/forgot", "/api/auth/mfa/verify"], authRateLimiter);
+app.use(["/api/auth/login", "/api/auth/signup", "/api/auth/forgot", "/api/auth/link", "/api/auth/mfa/verify"], authRateLimiter);
 // The "are you human" check (Cloudflare Turnstile) runs before the per-account
 // limit, so a bot that can't pass it can't lock anyone out either.
 app.use("/api/auth/login", requireTurnstile("login"), loginAccountLimiter);
