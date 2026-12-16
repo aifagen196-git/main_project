@@ -14,6 +14,7 @@ test("routes map to their portal section", () => {
   assert.equal(sectionFor("/admins/abc"), "super_admin");
   assert.equal(sectionFor("/support/conversations"), "support");
   assert.equal(sectionFor("/support"), "support");
+  assert.equal(sectionFor("/assignments"), "assignments");
   assert.equal(sectionFor("/employees/abc/reset-mfa"), "employees");
   // A route nobody mapped is closed to sub-admins.
   assert.equal(sectionFor("/something-new"), "super_admin");

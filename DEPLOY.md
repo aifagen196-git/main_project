@@ -149,6 +149,14 @@ super admin can add, change or remove admins, or change another admin's password
 or two-step sign-in (System → Admins). Making an existing customer account an employee
 needs the Users section.
 
+### Recruiter assignments
+
+Team → Recruiter assignments shows every consultant (customer) and which employee looks
+after them. Each consultant has one recruiter; change it in the row, or tick several and
+assign them together. Deactivated employees who still have consultants are flagged. Super
+admins can always use it; sub-admins need the "Recruiter assignments" section. Every
+change is in the audit log. Needs migration `0047`.
+
 ### Announcements
 
 - Admins post them under Announcements, to Staff, Customers or Everyone. They can be
