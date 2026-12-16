@@ -1,7 +1,7 @@
 import express from "express";
 import { supabase } from "../config/supabase.js";
 import { staffDirectory } from "../services/staff/directory.js";
-import { assuranceLevel } from "../utils/sessionClaims.js";
+import { needsTwoStep } from "../utils/twoStep.js";
 
 // Announcements (migration 0043). Two routers:
 //   reader  -> /api/announcements        (anyone signed in: what's meant for them)
@@ -15,12 +15,12 @@ const fail = (res, status, message) => res.status(status).json({ success: false,
 const isUuid = (v) => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 const nowIso = () => new Date().toISOString();
 
-async function isStaff(userId) {
+async function staffStatus(userId) {
   const [{ data: admin }, { data: emp }] = await Promise.all([
     supabase.from("admins").select("user_id").eq("user_id", userId).maybeSingle(),
     supabase.from("employees").select("status").eq("user_id", userId).maybeSingle(),
   ]);
-  return Boolean(admin) || emp?.status === "active";
+  return { isAdmin: Boolean(admin), staff: Boolean(admin) || emp?.status === "active" };
 }
 
 async function authorNames(rows) {
@@ -51,8 +51,8 @@ class NeedsTwoStep extends Error {}
 // two-step sign-in.
 async function visibleFor(req) {
   const userId = req.user.id;
-  const staff = await isStaff(userId);
-  if (staff && assuranceLevel(req) !== "aal2") throw new NeedsTwoStep();
+  const { staff, isAdmin } = await staffStatus(userId);
+  if (staff && needsTwoStep(req, { isAdmin })) throw new NeedsTwoStep();
   const audiences = staff ? ["staff", "everyone"] : ["customers", "everyone"];
   const { data, error } = await supabase
     .from("announcements")
