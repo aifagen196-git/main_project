@@ -141,27 +141,8 @@ super admin can add, change or remove admins, or change another admin's password
 or two-step sign-in (System → Admins). Making an existing customer account an employee
 needs the Users section.
 
-### Calls and announcements
+### Announcements
 
-**Voice and video calls**
-- Staff can call each other from a chat, using the phone and camera buttons. A call can
-  have up to 4 people; use Meetings for bigger calls.
-- Audio and video go directly between the two devices, encrypted end to end. The API
-  only rings people and passes the connection details, which are stored encrypted and
-  deleted when the call ends.
-- Calls only work over **https**, because browsers block the microphone and camera on
-  plain http. The portal addresses already use https.
-- The first time, each person's browser asks for permission to use the microphone (and
-  camera, for video).
-- **A relay (TURN) server is optional.** Most connections work directly. A few strict
-  office or mobile networks block direct connections, and the call then shows "Can't
-  connect: network blocked". To fix that, add a TURN service, such as Cloudflare Calls
-  TURN or Metered (both have free tiers), and set these in the server `.env`:
-  - `TURN_URLS`
-  - `TURN_USERNAME`
-  - `TURN_CREDENTIAL`
-
-**Announcements**
 - Admins post them under Announcements, to Staff, Customers or Everyone. They can be
   pinned, and can have a "show until" date.
 - Staff see a feed with an unread badge in both portals. Customers see a banner on the
@@ -215,8 +196,7 @@ It only talks to the API, so it holds no keys.
            X-Frame-Options DENY
            X-Content-Type-Options nosniff
            Referrer-Policy no-referrer
-           # Voice and video calls need the camera and microphone of this site.
-           Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+           Permissions-Policy "camera=(), microphone=(), geolocation=()"
        }
    }
    ```

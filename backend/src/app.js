@@ -175,9 +175,9 @@ app.use("/api/admin", requireAuth, requireAdmin, adminRoutes);
 app.use("/api/chat", requireAuth, apiRateLimiter, requireStaff, chatRoutes);
 // Voice/video calls (calls.routes.js). Their own allowance: a call polls
 // about once a second while connecting.
-app.use("/api/calls", requireAuth, callsRateLimiter, requireStaff, callsRoutes);
+if (process.env.CALLS_ENABLED === "true") app.use("/api/calls", requireAuth, callsRateLimiter, requireStaff, callsRoutes);
 // A closing page hanging up (signed link; no sign-in header possible).
-app.post("/api/call-leave", beaconLeave);
+if (process.env.CALLS_ENABLED === "true") app.post("/api/call-leave", beaconLeave);
 // Announcements for whoever is signed in (staff or customers).
 app.use("/api/announcements", requireAuth, apiRateLimiter, announcementsRoutes);
 // Chat attachment downloads (decrypted): the signed ticket is the permission.
