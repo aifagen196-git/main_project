@@ -15,6 +15,7 @@ export const ADMIN_SECTIONS = [
   "system",
   "employees",
   "attendance",
+  "assignments",
   "support",
   "announcements",
 ];
@@ -42,6 +43,7 @@ const ROUTE_SECTIONS = [
   [/^\/system-health(\/|$)/, "system"],
   [/^\/employees(\/|$)/, "employees"],
   [/^\/attendance(\/|$)/, "attendance"],
+  [/^\/assignments(\/|$)/, "assignments"],
   [/^\/support(\/|$)/, "support"],
   [/^\/announcements(\/|$)/, "announcements"],
 ];

@@ -85,7 +85,7 @@ One release that adds: super admins and sub-admins with chosen sections, employe
 attendance, staff messages, the website's Help chat (customers talk to admins), and
 meetings. In this order:
 
-1. **Database:** nothing to run. Every migration up to `0046` is already on the live
+1. **Database:** nothing to run. Every migration up to `0047` is already on the live
    database, except `0034`, which is held back on purpose. **Don't run `0034`** with this
    release: the website that is live until then needs the links it removes, and it is
    only useful if the jobs table moves to its own database.
@@ -148,6 +148,14 @@ ticked for them, plus Employees, Messages and Meetings, which every admin has. O
 super admin can add, change or remove admins, or change another admin's password, email
 or two-step sign-in (System → Admins). Making an existing customer account an employee
 needs the Users section.
+
+### Recruiter assignments
+
+Team → Recruiter assignments shows every consultant (customer) and which employee looks
+after them. Each consultant has one recruiter; change it in the row, or tick several and
+assign them together. Deactivated employees who still have consultants are flagged. Super
+admins can always use it; sub-admins need the "Recruiter assignments" section. Every
+change is in the audit log.
 
 ### Announcements
 

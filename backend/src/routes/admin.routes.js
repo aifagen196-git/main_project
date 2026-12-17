@@ -16,6 +16,7 @@ import { endSessions } from "../services/auth/sessions.js";
 import { sendStaffPasswordLink } from "../services/email/staffLinks.js";
 import { GROQ_DEFAULT_MODEL } from "../services/ai/groq.service.js";
 import supportRoutes from "./adminSupport.routes.js";
+import assignmentRoutes from "./adminAssignments.routes.js";
 import { dbError } from "../utils/dbError.js";
 import { removeChatFiles } from "../services/chat/files.js";
 
@@ -45,6 +46,8 @@ router.get("/me", (req, res) => {
 router.use(staffRoutes);
 // Customer help chats (adminSupport.routes.js): the "support" section.
 router.use("/support", supportRoutes);
+// Which recruiter handles which consultant: the "assignments" section.
+router.use("/assignments", assignmentRoutes);
 // Announcements (announcements.routes.js): the "announcements" section.
 router.use("/announcements", announcementsManager);
 
