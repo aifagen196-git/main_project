@@ -95,6 +95,7 @@
  * without !important regardless of source order. */
 @layer utilities {
   .dark .bg-white { background-color: var(--surface); }
+  .dark .bg-white\/80 { background-color: color-mix(in srgb, var(--surface) 88%, transparent); }
   .dark .bg-slate-50 { background-color: var(--surface-2); }
   .dark .bg-slate-100 { background-color: var(--surface-3); }
   .dark .bg-slate-300 { background-color: var(--line); }

@@ -35,7 +35,7 @@ export default function SiteFooter({ go, compact = false }) {
         </span>
       </div>
       <p className={"text-sm text-slate-400 mt-4 leading-relaxed " + (compact ? "max-w-sm" : "max-w-xs")}>
-        Building Intelligent Ecosystems for the Future. AI for All Generations.
+        Job matching, resumes, applications and interview practice, from one team.
       </p>
       <div className="flex items-center gap-2.5 mt-5">
         {socials.map(([label, href]) => {

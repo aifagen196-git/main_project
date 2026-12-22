@@ -12,7 +12,7 @@ const LINKS = [
 /**
  * @param {() => void} home    back to the landing page
  * @param {(page: string) => void} go  open another marketing page
- * @param {() => void} onCta   the "Get started" button (sign-up, or the page's join form)
+ * @param {() => void} onCta   the "Get started" button (sign-up)
  * @param {string} active      id of the current page; its link is underlined
  */
 export default function SiteHeader({ home, go, onCta, active }) {
@@ -34,7 +34,7 @@ export default function SiteHeader({ home, go, onCta, active }) {
     <header className="sticky top-0 z-30 bg-white/80 backdrop-blur border-b border-slate-100">
       <div className="max-w-6xl mx-auto px-5 h-16 flex items-center gap-3">
         <button onClick={home} className="flex items-center gap-2">
-          <img src="/logo.png" alt="AIFAGen Labs" className="h-8 w-8 object-contain" />
+          <img src="/logo.png" alt="AIFAGen Labs" className="app-logo h-8 w-8 object-contain" />
           <span className="font-display text-xl font-extrabold text-slate-900 leading-none">
             AIFAGen <span className="brand">Labs</span>
           </span>
