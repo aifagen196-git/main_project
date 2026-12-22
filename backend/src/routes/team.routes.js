@@ -2,9 +2,10 @@ import express from "express";
 import { supabase } from "../config/supabase.js";
 import { assuranceLevel } from "../utils/sessionClaims.js";
 import { needsTwoStep } from "../utils/twoStep.js";
+import consultantsRoutes from "./teamConsultants.routes.js";
 
-// Employee portal (team.<domain>): the signed-in employee's own details and
-// attendance. Mounted after requireAuth. Messaging lives in /api/chat.
+// Employee portal (team.<domain>): the signed-in employee's own details,
+// attendance and assigned consultants. Mounted after requireAuth. Messaging lives in /api/chat.
 //
 // GET /access answers before two-step sign-in, so the portal can tell a
 // non-employee to go away instead of making them set up an authenticator app.
@@ -114,5 +115,7 @@ router.get("/attendance", async (req, res) => {
     totals: { month: count(records), year: count(data || []) },
   });
 });
+
+router.use("/consultants", consultantsRoutes);
 
 export default router;

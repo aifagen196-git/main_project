@@ -157,6 +157,10 @@ assign them together. Deactivated employees who still have consultants are flagg
 admins can always use it; sub-admins need the "Recruiter assignments" section. Every
 change is in the audit log.
 
+Each recruiter sees their own consultants in the employee portal, under Consultants:
+contact details, field, plan, work authorization and applications. It is read only, and
+a consultant disappears from the list as soon as they are moved to someone else.
+
 ### Announcements
 
 - Admins post them under Announcements, to Staff, Customers or Everyone. They can be
@@ -168,7 +172,7 @@ change is in the audit log.
 
 ## Employee portal (team.aifagenlabs.com)
 
-A separate small website for employees: messages, their attendance and their profile.
+A separate small website for employees: messages, their consultants, attendance and profile.
 Like the admin console, its source is handed over separately (it is not in this repo).
 It only talks to the API, so it holds no keys.
 
